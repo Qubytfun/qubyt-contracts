@@ -9,7 +9,7 @@ Each launch is a single transaction: the token is created, its own STRK-paired E
 | Contract | Role |
 |---|---|
 | `QubytLauncher` | Creates the token, initializes the Ekubo pool, mints and holds the LP position. Non-upgradeable, with no function that withdraws liquidity. Collects LP fees and splits the creator side between the creator (pull-based claim), holder rewards and buyback & burn. |
-| `QubytToken` | Fixed-supply ERC20 for each launch, with pro-rata rewards for holders and the anti-snipe max-wallet window (3.33% of supply for the first 3 minutes). |
+| `QubytToken` | Fixed-supply ERC20 for each launch, with pro-rata rewards for holders and the anti-snipe max-wallet window (3.33% of supply for the first 10 minutes). |
 | `QubytFeeRouter` | Receives the platform's share of fees. |
 | `QubytBurner` | Holds each launch's buyback & burn share, buys the token through its own pool and burns it. |
 
@@ -22,7 +22,7 @@ Each launch is a single transaction: the token is created, its own STRK-paired E
 
 ## Build and test
 
-The toolchain is pinned in `.tool-versions` (Scarb 2.21.0 / Sierra 1.9.5, Starknet Foundry 0.65.0), which is what Starknet mainnet currently accepts.
+The toolchain is pinned in `.tool-versions` (Scarb 2.22.0 / Sierra 1.10.0, Starknet Foundry 0.65.0).
 
 ```bash
 scarb build
@@ -31,9 +31,28 @@ scarb run test   # snforge test --features testing
 
 The suite has 192 tests, including mainnet-fork tests that run against the real Ekubo Core and Positions contracts. Test-only mocks in `src/mocks.cairo` are compiled only with the `testing` feature and are not part of production builds.
 
-## Status
+## Mainnet
 
-Built and tested. Mainnet deployment is waiting on Starknet's declare allowlist ([starkware-libs/sequencer#15330](https://github.com/starkware-libs/sequencer/issues/15330)). Contract addresses will be listed here once deployed.
+Deployed on Starknet mainnet.
+
+| Contract | Address |
+|---|---|
+| QubytLauncher | `0x7a8463abb62b8dbd2c9852ec82c9711122897eaf2b55800e22a63db03c81c06` |
+| QubytFeeRouter | `0x705a670b682eb377b39e4a33f7d6641e705c202e09d82f1251502b72ab7388d` |
+| QubytBurner | `0x605857d292eee55bd0cc14da0a4f83f014f93dbeafc95704587129f60cc0107` |
+
+Each launched token is a `QubytToken` deployed by the launcher.
+
+### Verify the deployed code
+
+`scarb build` on this repo reproduces the exact class hashes declared on mainnet:
+
+| Contract | Class hash |
+|---|---|
+| QubytToken | `0x7690662063bd090b5be69a3b76555b9317d7bd2df9ff44194601cababd891e` |
+| QubytLauncher | `0x28a484f6fe9bc5acb7f88ae37bc995cd522925d34b215482994d1e5e5d0b71a` |
+| QubytFeeRouter | `0x2d48e2dc93f2bb8aa2d4169c1761a7dc97e2ab3d245408e719c8806792f8578` |
+| QubytBurner | `0x6c94ee235ce269e150a1f1421f4a2c64679b4b9910f4fd15109fbaae7611b58` |
 
 These contracts have not had a third-party audit. Use at your own risk.
 
