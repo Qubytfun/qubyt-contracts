@@ -201,7 +201,7 @@ fn test_launch_requires_creation_fee() {
 fn test_live_immediately_max_wallet_window() {
     let env = setup();
     let token = launch_as(@env, creator(), 5000, 0);
-    // tradeable from the launch block; for 180s a wallet may hold at most 3.33% of supply
+    // tradeable from the launch block; for 600s (10 min) a wallet may hold at most 3.33% of supply
     let cap: u128 = (IERC20Dispatcher { contract_address: token }.total_supply() * 333 / 10000)
         .try_into()
         .unwrap();
@@ -212,7 +212,7 @@ fn test_live_immediately_max_wallet_window() {
     sell(@env, token, alice(), 1_000_000);
     buy(@env, token, alice(), 1000);
     // after the window: no caps at all, a 20% whale goes through
-    start_cheat_block_timestamp_global(T0 + 180);
+    start_cheat_block_timestamp_global(T0 + 600);
     let big: u128 = (TOTAL_SUPPLY / 5).try_into().unwrap();
     buy(@env, token, bob(), big);
     assert(bal(token, bob()) == big.into(), 'whale after window');

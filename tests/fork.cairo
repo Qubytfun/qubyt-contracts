@@ -19,6 +19,7 @@ use qubyt::mocks::{IMockSwapperDispatcher, IMockSwapperDispatcherTrait};
 use snforge_std::{
     get_class_hash, start_cheat_account_contract_address_global, start_cheat_block_timestamp_global,
 };
+use qubyt::token::QubytToken::SNIPE_WINDOW;
 use starknet::{ContractAddress, get_block_timestamp};
 const E18U: u128 = 1_000_000_000_000_000_000;
 use crate::utils::{
@@ -468,9 +469,9 @@ fn fork_usdc_quote_full_flow() {
     let q = IQubytTokenDispatcher { contract_address: token };
     assert(q.reward_token() == usdc(), 'rewards in USDC');
 
-    // ---- trading (after the 180s max-wallet window: this buy is ~6% of supply) ----
+    // ---- trading (after the max-wallet window: this buy is ~6% of supply) ----
     let now = get_block_timestamp();
-    start_cheat_block_timestamp_global(now + 180);
+    start_cheat_block_timestamp_global(now + SNIPE_WINDOW);
     fund_token(usdc(), alice(), 5000 * E6);
     let got = swap(@f, token, alice(), usdc(), (2000 * E6).try_into().unwrap());
     swap(@f, token, alice(), token, got / 2);
@@ -497,7 +498,7 @@ fn fork_usdc_quote_full_flow() {
     let _ = tc;
 
     // ---- holder rewards stream in USDC ----
-    start_cheat_block_timestamp_global(now + 10 + 86400);
+    start_cheat_block_timestamp_global(now + SNIPE_WINDOW + 10 + 86400);
     let claimable = q.claimable(alice()) + q.claimable(creator());
     // integer stream remainder (< 86400 base units = 0.0864 USDC) is carried, not lost
     assert(claimable <= qh && claimable + 86400 >= qh, 'usdc rewards');
@@ -811,15 +812,15 @@ fn fork_graduation_fees_into_locked_lp() {
     let token = launch(@f, creator(), 5000, 0);
     let l = f.launcher.contract_address;
     let t = IERC20Dispatcher { contract_address: token };
-    // past the 180s anti-snipe window
+    // past the anti-snipe window
     let now = get_block_timestamp();
-    start_cheat_block_timestamp_global(now + 200);
+    start_cheat_block_timestamp_global(now + SNIPE_WINDOW + 20);
     // ~3.15 x launch FDV of quote moves a single-sided range 17.25x (sqrt(17.25) - 1); buy a bit more
     fund(alice(), 4_000_000 * E18);
     swap(@f, token, alice(), strk(), 4_000_000 * E18U);
     assert(!f.launcher.poke_graduation(token), 'first sighting');
-    assert(f.launcher.graduation(token).seen_at == now + 200, 'seen');
-    start_cheat_block_timestamp_global(now + 200 + qubyt::math::GRAD_CONFIRM);
+    assert(f.launcher.graduation(token).seen_at == now + SNIPE_WINDOW + 20, 'seen');
+    start_cheat_block_timestamp_global(now + SNIPE_WINDOW + 20 + qubyt::math::GRAD_CONFIRM);
     assert(f.launcher.poke_graduation(token), 'graduated');
 
     // two-way trading so both fee sides exist
