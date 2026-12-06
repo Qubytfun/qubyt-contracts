@@ -47,7 +47,7 @@ pub mod QubytToken {
     /// burner, token, dead) are exempt. Best effort, not a guarantee: it caps balances per address,
     /// so it can be split across wallets, and a locker can leave tokens saved inside Ekubo Core
     /// until the window ends (same root cause as audit round 3, H-1).
-    pub const SNIPE_WINDOW: u64 = 180;
+    pub const SNIPE_WINDOW: u64 = 600;
     pub const MAX_WALLET_BPS: u256 = 333;
 
     component!(path: ERC20Component, storage: erc20, event: ERC20Event);
