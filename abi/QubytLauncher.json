@@ -1,0 +1,1529 @@
+[
+  {
+    "type": "impl",
+    "name": "LauncherImpl",
+    "interface_name": "qubyt::interfaces::IQubytLauncher"
+  },
+  {
+    "type": "struct",
+    "name": "core::byte_array::ByteArray",
+    "members": [
+      {
+        "name": "data",
+        "type": "core::array::Array::<core::bytes_31::bytes31>"
+      },
+      {
+        "name": "pending_word",
+        "type": "core::felt252"
+      },
+      {
+        "name": "pending_word_len",
+        "type": "core::internal::bounded_int::BoundedInt::<0, 30>"
+      }
+    ]
+  },
+  {
+    "type": "struct",
+    "name": "core::integer::u256",
+    "members": [
+      {
+        "name": "low",
+        "type": "core::integer::u128"
+      },
+      {
+        "name": "high",
+        "type": "core::integer::u128"
+      }
+    ]
+  },
+  {
+    "type": "enum",
+    "name": "core::bool",
+    "variants": [
+      {
+        "name": "False",
+        "type": "()"
+      },
+      {
+        "name": "True",
+        "type": "()"
+      }
+    ]
+  },
+  {
+    "type": "struct",
+    "name": "qubyt::interfaces::GradState",
+    "members": [
+      {
+        "name": "seen_at",
+        "type": "core::integer::u64"
+      },
+      {
+        "name": "graduated_at",
+        "type": "core::integer::u64"
+      },
+      {
+        "name": "lp_position_id",
+        "type": "core::integer::u64"
+      },
+      {
+        "name": "pending_token",
+        "type": "core::integer::u256"
+      },
+      {
+        "name": "pending_quote",
+        "type": "core::integer::u256"
+      },
+      {
+        "name": "lp_token_added",
+        "type": "core::integer::u256"
+      },
+      {
+        "name": "lp_quote_added",
+        "type": "core::integer::u256"
+      },
+      {
+        "name": "lp_liquidity",
+        "type": "core::integer::u128"
+      }
+    ]
+  },
+  {
+    "type": "struct",
+    "name": "qubyt::ekubo::i129",
+    "members": [
+      {
+        "name": "mag",
+        "type": "core::integer::u128"
+      },
+      {
+        "name": "sign",
+        "type": "core::bool"
+      }
+    ]
+  },
+  {
+    "type": "struct",
+    "name": "qubyt::interfaces::LaunchInfo",
+    "members": [
+      {
+        "name": "token",
+        "type": "core::starknet::contract_address::ContractAddress"
+      },
+      {
+        "name": "creator",
+        "type": "core::starknet::contract_address::ContractAddress"
+      },
+      {
+        "name": "quote_token",
+        "type": "core::starknet::contract_address::ContractAddress"
+      },
+      {
+        "name": "position_id",
+        "type": "core::integer::u64"
+      },
+      {
+        "name": "token_is_token0",
+        "type": "core::bool"
+      },
+      {
+        "name": "lower",
+        "type": "qubyt::ekubo::i129"
+      },
+      {
+        "name": "upper",
+        "type": "qubyt::ekubo::i129"
+      },
+      {
+        "name": "fee_bps",
+        "type": "core::integer::u16"
+      },
+      {
+        "name": "protocol_bps",
+        "type": "core::integer::u16"
+      },
+      {
+        "name": "creator_bps",
+        "type": "core::integer::u16"
+      },
+      {
+        "name": "holder_bps",
+        "type": "core::integer::u16"
+      },
+      {
+        "name": "burn_bps",
+        "type": "core::integer::u16"
+      },
+      {
+        "name": "created_at",
+        "type": "core::integer::u64"
+      },
+      {
+        "name": "launch_index",
+        "type": "core::integer::u64"
+      }
+    ]
+  },
+  {
+    "type": "struct",
+    "name": "qubyt::ekubo::PoolKey",
+    "members": [
+      {
+        "name": "token0",
+        "type": "core::starknet::contract_address::ContractAddress"
+      },
+      {
+        "name": "token1",
+        "type": "core::starknet::contract_address::ContractAddress"
+      },
+      {
+        "name": "fee",
+        "type": "core::integer::u128"
+      },
+      {
+        "name": "tick_spacing",
+        "type": "core::integer::u128"
+      },
+      {
+        "name": "extension",
+        "type": "core::starknet::contract_address::ContractAddress"
+      }
+    ]
+  },
+  {
+    "type": "struct",
+    "name": "qubyt::interfaces::LauncherConfig",
+    "members": [
+      {
+        "name": "core",
+        "type": "core::starknet::contract_address::ContractAddress"
+      },
+      {
+        "name": "positions",
+        "type": "core::starknet::contract_address::ContractAddress"
+      },
+      {
+        "name": "strk",
+        "type": "core::starknet::contract_address::ContractAddress"
+      },
+      {
+        "name": "fee_router",
+        "type": "core::starknet::contract_address::ContractAddress"
+      },
+      {
+        "name": "burner",
+        "type": "core::starknet::contract_address::ContractAddress"
+      },
+      {
+        "name": "token_class_hash",
+        "type": "core::starknet::class_hash::ClassHash"
+      },
+      {
+        "name": "creation_fee",
+        "type": "core::integer::u256"
+      },
+      {
+        "name": "protocol_bps",
+        "type": "core::integer::u16"
+      },
+      {
+        "name": "paused",
+        "type": "core::bool"
+      },
+      {
+        "name": "tick_spacing",
+        "type": "core::integer::u128"
+      },
+      {
+        "name": "total_supply",
+        "type": "core::integer::u256"
+      },
+      {
+        "name": "min_fee_bps",
+        "type": "core::integer::u16"
+      },
+      {
+        "name": "max_fee_bps",
+        "type": "core::integer::u16"
+      }
+    ]
+  },
+  {
+    "type": "struct",
+    "name": "qubyt::interfaces::QuoteConfig",
+    "members": [
+      {
+        "name": "enabled",
+        "type": "core::bool"
+      },
+      {
+        "name": "decimals",
+        "type": "core::integer::u8"
+      },
+      {
+        "name": "starting_tick",
+        "type": "qubyt::ekubo::i129"
+      }
+    ]
+  },
+  {
+    "type": "struct",
+    "name": "qubyt::interfaces::ExclusionProposal",
+    "members": [
+      {
+        "name": "excluded",
+        "type": "core::bool"
+      },
+      {
+        "name": "ready_at",
+        "type": "core::integer::u64"
+      },
+      {
+        "name": "expires_at",
+        "type": "core::integer::u64"
+      }
+    ]
+  },
+  {
+    "type": "interface",
+    "name": "qubyt::interfaces::IQubytLauncher",
+    "items": [
+      {
+        "type": "function",
+        "name": "launch",
+        "inputs": [
+          {
+            "name": "name",
+            "type": "core::byte_array::ByteArray"
+          },
+          {
+            "name": "symbol",
+            "type": "core::byte_array::ByteArray"
+          },
+          {
+            "name": "metadata_uri",
+            "type": "core::byte_array::ByteArray"
+          },
+          {
+            "name": "quote_token",
+            "type": "core::starknet::contract_address::ContractAddress"
+          },
+          {
+            "name": "fee_bps",
+            "type": "core::integer::u16"
+          },
+          {
+            "name": "creator_bps",
+            "type": "core::integer::u16"
+          },
+          {
+            "name": "holder_bps",
+            "type": "core::integer::u16"
+          },
+          {
+            "name": "burn_bps",
+            "type": "core::integer::u16"
+          },
+          {
+            "name": "dev_buy_amount",
+            "type": "core::integer::u256"
+          },
+          {
+            "name": "dev_buy_min_tokens",
+            "type": "core::integer::u256"
+          },
+          {
+            "name": "max_creation_fee",
+            "type": "core::integer::u256"
+          }
+        ],
+        "outputs": [
+          {
+            "type": "core::starknet::contract_address::ContractAddress"
+          }
+        ],
+        "state_mutability": "external"
+      },
+      {
+        "type": "function",
+        "name": "collect_fees",
+        "inputs": [
+          {
+            "name": "token",
+            "type": "core::starknet::contract_address::ContractAddress"
+          }
+        ],
+        "outputs": [
+          {
+            "type": "(core::integer::u256, core::integer::u256)"
+          }
+        ],
+        "state_mutability": "external"
+      },
+      {
+        "type": "function",
+        "name": "poke_graduation",
+        "inputs": [
+          {
+            "name": "token",
+            "type": "core::starknet::contract_address::ContractAddress"
+          }
+        ],
+        "outputs": [
+          {
+            "type": "core::bool"
+          }
+        ],
+        "state_mutability": "external"
+      },
+      {
+        "type": "function",
+        "name": "graduation",
+        "inputs": [
+          {
+            "name": "token",
+            "type": "core::starknet::contract_address::ContractAddress"
+          }
+        ],
+        "outputs": [
+          {
+            "type": "qubyt::interfaces::GradState"
+          }
+        ],
+        "state_mutability": "view"
+      },
+      {
+        "type": "function",
+        "name": "is_graduated",
+        "inputs": [
+          {
+            "name": "token",
+            "type": "core::starknet::contract_address::ContractAddress"
+          }
+        ],
+        "outputs": [
+          {
+            "type": "core::bool"
+          }
+        ],
+        "state_mutability": "view"
+      },
+      {
+        "type": "function",
+        "name": "set_creator",
+        "inputs": [
+          {
+            "name": "token",
+            "type": "core::starknet::contract_address::ContractAddress"
+          },
+          {
+            "name": "new_creator",
+            "type": "core::starknet::contract_address::ContractAddress"
+          }
+        ],
+        "outputs": [],
+        "state_mutability": "external"
+      },
+      {
+        "type": "function",
+        "name": "get_launch",
+        "inputs": [
+          {
+            "name": "token",
+            "type": "core::starknet::contract_address::ContractAddress"
+          }
+        ],
+        "outputs": [
+          {
+            "type": "qubyt::interfaces::LaunchInfo"
+          }
+        ],
+        "state_mutability": "view"
+      },
+      {
+        "type": "function",
+        "name": "get_pool_key",
+        "inputs": [
+          {
+            "name": "token",
+            "type": "core::starknet::contract_address::ContractAddress"
+          }
+        ],
+        "outputs": [
+          {
+            "type": "qubyt::ekubo::PoolKey"
+          }
+        ],
+        "state_mutability": "view"
+      },
+      {
+        "type": "function",
+        "name": "launch_count",
+        "inputs": [],
+        "outputs": [
+          {
+            "type": "core::integer::u64"
+          }
+        ],
+        "state_mutability": "view"
+      },
+      {
+        "type": "function",
+        "name": "launch_at",
+        "inputs": [
+          {
+            "name": "index",
+            "type": "core::integer::u64"
+          }
+        ],
+        "outputs": [
+          {
+            "type": "core::starknet::contract_address::ContractAddress"
+          }
+        ],
+        "state_mutability": "view"
+      },
+      {
+        "type": "function",
+        "name": "creation_fee",
+        "inputs": [],
+        "outputs": [
+          {
+            "type": "core::integer::u256"
+          }
+        ],
+        "state_mutability": "view"
+      },
+      {
+        "type": "function",
+        "name": "protocol_bps",
+        "inputs": [],
+        "outputs": [
+          {
+            "type": "core::integer::u16"
+          }
+        ],
+        "state_mutability": "view"
+      },
+      {
+        "type": "function",
+        "name": "config",
+        "inputs": [],
+        "outputs": [
+          {
+            "type": "qubyt::interfaces::LauncherConfig"
+          }
+        ],
+        "state_mutability": "view"
+      },
+      {
+        "type": "function",
+        "name": "quote_tokens",
+        "inputs": [],
+        "outputs": [
+          {
+            "type": "core::array::Array::<core::starknet::contract_address::ContractAddress>"
+          }
+        ],
+        "state_mutability": "view"
+      },
+      {
+        "type": "function",
+        "name": "quote_config",
+        "inputs": [
+          {
+            "name": "quote",
+            "type": "core::starknet::contract_address::ContractAddress"
+          }
+        ],
+        "outputs": [
+          {
+            "type": "qubyt::interfaces::QuoteConfig"
+          }
+        ],
+        "state_mutability": "view"
+      },
+      {
+        "type": "function",
+        "name": "is_quote_token",
+        "inputs": [
+          {
+            "name": "token",
+            "type": "core::starknet::contract_address::ContractAddress"
+          }
+        ],
+        "outputs": [
+          {
+            "type": "core::bool"
+          }
+        ],
+        "state_mutability": "view"
+      },
+      {
+        "type": "function",
+        "name": "total_burned_via_fees",
+        "inputs": [
+          {
+            "name": "token",
+            "type": "core::starknet::contract_address::ContractAddress"
+          }
+        ],
+        "outputs": [
+          {
+            "type": "core::integer::u256"
+          }
+        ],
+        "state_mutability": "view"
+      },
+      {
+        "type": "function",
+        "name": "creator_fees_owed",
+        "inputs": [
+          {
+            "name": "token",
+            "type": "core::starknet::contract_address::ContractAddress"
+          },
+          {
+            "name": "account",
+            "type": "core::starknet::contract_address::ContractAddress"
+          }
+        ],
+        "outputs": [
+          {
+            "type": "(core::integer::u256, core::integer::u256)"
+          }
+        ],
+        "state_mutability": "view"
+      },
+      {
+        "type": "function",
+        "name": "claim_creator_fees",
+        "inputs": [
+          {
+            "name": "token",
+            "type": "core::starknet::contract_address::ContractAddress"
+          },
+          {
+            "name": "account",
+            "type": "core::starknet::contract_address::ContractAddress"
+          }
+        ],
+        "outputs": [
+          {
+            "type": "(core::integer::u256, core::integer::u256)"
+          }
+        ],
+        "state_mutability": "external"
+      },
+      {
+        "type": "function",
+        "name": "set_creation_fee",
+        "inputs": [
+          {
+            "name": "fee",
+            "type": "core::integer::u256"
+          }
+        ],
+        "outputs": [],
+        "state_mutability": "external"
+      },
+      {
+        "type": "function",
+        "name": "set_protocol_bps",
+        "inputs": [
+          {
+            "name": "bps",
+            "type": "core::integer::u16"
+          }
+        ],
+        "outputs": [],
+        "state_mutability": "external"
+      },
+      {
+        "type": "function",
+        "name": "set_fee_router",
+        "inputs": [
+          {
+            "name": "fee_router",
+            "type": "core::starknet::contract_address::ContractAddress"
+          }
+        ],
+        "outputs": [],
+        "state_mutability": "external"
+      },
+      {
+        "type": "function",
+        "name": "set_quote",
+        "inputs": [
+          {
+            "name": "quote",
+            "type": "core::starknet::contract_address::ContractAddress"
+          },
+          {
+            "name": "enabled",
+            "type": "core::bool"
+          },
+          {
+            "name": "decimals",
+            "type": "core::integer::u8"
+          },
+          {
+            "name": "starting_tick",
+            "type": "qubyt::ekubo::i129"
+          }
+        ],
+        "outputs": [],
+        "state_mutability": "external"
+      },
+      {
+        "type": "function",
+        "name": "set_paused",
+        "inputs": [
+          {
+            "name": "paused",
+            "type": "core::bool"
+          }
+        ],
+        "outputs": [],
+        "state_mutability": "external"
+      },
+      {
+        "type": "function",
+        "name": "propose_reward_exclusion",
+        "inputs": [
+          {
+            "name": "token",
+            "type": "core::starknet::contract_address::ContractAddress"
+          },
+          {
+            "name": "account",
+            "type": "core::starknet::contract_address::ContractAddress"
+          },
+          {
+            "name": "excluded",
+            "type": "core::bool"
+          }
+        ],
+        "outputs": [],
+        "state_mutability": "external"
+      },
+      {
+        "type": "function",
+        "name": "execute_reward_exclusion",
+        "inputs": [
+          {
+            "name": "token",
+            "type": "core::starknet::contract_address::ContractAddress"
+          },
+          {
+            "name": "account",
+            "type": "core::starknet::contract_address::ContractAddress"
+          }
+        ],
+        "outputs": [],
+        "state_mutability": "external"
+      },
+      {
+        "type": "function",
+        "name": "cancel_reward_exclusion",
+        "inputs": [
+          {
+            "name": "token",
+            "type": "core::starknet::contract_address::ContractAddress"
+          },
+          {
+            "name": "account",
+            "type": "core::starknet::contract_address::ContractAddress"
+          }
+        ],
+        "outputs": [],
+        "state_mutability": "external"
+      },
+      {
+        "type": "function",
+        "name": "get_reward_exclusion_proposal",
+        "inputs": [
+          {
+            "name": "token",
+            "type": "core::starknet::contract_address::ContractAddress"
+          },
+          {
+            "name": "account",
+            "type": "core::starknet::contract_address::ContractAddress"
+          }
+        ],
+        "outputs": [
+          {
+            "type": "qubyt::interfaces::ExclusionProposal"
+          }
+        ],
+        "state_mutability": "view"
+      },
+      {
+        "type": "function",
+        "name": "is_protected_exclusion",
+        "inputs": [
+          {
+            "name": "token",
+            "type": "core::starknet::contract_address::ContractAddress"
+          },
+          {
+            "name": "account",
+            "type": "core::starknet::contract_address::ContractAddress"
+          }
+        ],
+        "outputs": [
+          {
+            "type": "core::bool"
+          }
+        ],
+        "state_mutability": "view"
+      }
+    ]
+  },
+  {
+    "type": "impl",
+    "name": "LockerImpl",
+    "interface_name": "qubyt::ekubo::ILocker"
+  },
+  {
+    "type": "struct",
+    "name": "core::array::Span::<core::felt252>",
+    "members": [
+      {
+        "name": "snapshot",
+        "type": "@core::array::Array::<core::felt252>"
+      }
+    ]
+  },
+  {
+    "type": "interface",
+    "name": "qubyt::ekubo::ILocker",
+    "items": [
+      {
+        "type": "function",
+        "name": "locked",
+        "inputs": [
+          {
+            "name": "id",
+            "type": "core::integer::u32"
+          },
+          {
+            "name": "data",
+            "type": "core::array::Span::<core::felt252>"
+          }
+        ],
+        "outputs": [
+          {
+            "type": "core::array::Span::<core::felt252>"
+          }
+        ],
+        "state_mutability": "external"
+      }
+    ]
+  },
+  {
+    "type": "impl",
+    "name": "OwnableMixinImpl",
+    "interface_name": "openzeppelin_interfaces::access::ownable::OwnableTwoStepABI"
+  },
+  {
+    "type": "interface",
+    "name": "openzeppelin_interfaces::access::ownable::OwnableTwoStepABI",
+    "items": [
+      {
+        "type": "function",
+        "name": "owner",
+        "inputs": [],
+        "outputs": [
+          {
+            "type": "core::starknet::contract_address::ContractAddress"
+          }
+        ],
+        "state_mutability": "view"
+      },
+      {
+        "type": "function",
+        "name": "pending_owner",
+        "inputs": [],
+        "outputs": [
+          {
+            "type": "core::starknet::contract_address::ContractAddress"
+          }
+        ],
+        "state_mutability": "view"
+      },
+      {
+        "type": "function",
+        "name": "accept_ownership",
+        "inputs": [],
+        "outputs": [],
+        "state_mutability": "external"
+      },
+      {
+        "type": "function",
+        "name": "transfer_ownership",
+        "inputs": [
+          {
+            "name": "new_owner",
+            "type": "core::starknet::contract_address::ContractAddress"
+          }
+        ],
+        "outputs": [],
+        "state_mutability": "external"
+      },
+      {
+        "type": "function",
+        "name": "renounce_ownership",
+        "inputs": [],
+        "outputs": [],
+        "state_mutability": "external"
+      },
+      {
+        "type": "function",
+        "name": "pendingOwner",
+        "inputs": [],
+        "outputs": [
+          {
+            "type": "core::starknet::contract_address::ContractAddress"
+          }
+        ],
+        "state_mutability": "view"
+      },
+      {
+        "type": "function",
+        "name": "acceptOwnership",
+        "inputs": [],
+        "outputs": [],
+        "state_mutability": "external"
+      },
+      {
+        "type": "function",
+        "name": "transferOwnership",
+        "inputs": [
+          {
+            "name": "newOwner",
+            "type": "core::starknet::contract_address::ContractAddress"
+          }
+        ],
+        "outputs": [],
+        "state_mutability": "external"
+      },
+      {
+        "type": "function",
+        "name": "renounceOwnership",
+        "inputs": [],
+        "outputs": [],
+        "state_mutability": "external"
+      }
+    ]
+  },
+  {
+    "type": "constructor",
+    "name": "constructor",
+    "inputs": [
+      {
+        "name": "owner",
+        "type": "core::starknet::contract_address::ContractAddress"
+      },
+      {
+        "name": "core",
+        "type": "core::starknet::contract_address::ContractAddress"
+      },
+      {
+        "name": "positions",
+        "type": "core::starknet::contract_address::ContractAddress"
+      },
+      {
+        "name": "strk",
+        "type": "core::starknet::contract_address::ContractAddress"
+      },
+      {
+        "name": "fee_router",
+        "type": "core::starknet::contract_address::ContractAddress"
+      },
+      {
+        "name": "burner",
+        "type": "core::starknet::contract_address::ContractAddress"
+      },
+      {
+        "name": "token_class_hash",
+        "type": "core::starknet::class_hash::ClassHash"
+      },
+      {
+        "name": "strk_starting_tick",
+        "type": "qubyt::ekubo::i129"
+      },
+      {
+        "name": "creation_fee",
+        "type": "core::integer::u256"
+      }
+    ]
+  },
+  {
+    "type": "event",
+    "name": "openzeppelin_access::ownable::ownable::OwnableComponent::OwnershipTransferred",
+    "kind": "struct",
+    "members": [
+      {
+        "name": "previous_owner",
+        "type": "core::starknet::contract_address::ContractAddress",
+        "kind": "key"
+      },
+      {
+        "name": "new_owner",
+        "type": "core::starknet::contract_address::ContractAddress",
+        "kind": "key"
+      }
+    ]
+  },
+  {
+    "type": "event",
+    "name": "openzeppelin_access::ownable::ownable::OwnableComponent::OwnershipTransferStarted",
+    "kind": "struct",
+    "members": [
+      {
+        "name": "previous_owner",
+        "type": "core::starknet::contract_address::ContractAddress",
+        "kind": "key"
+      },
+      {
+        "name": "new_owner",
+        "type": "core::starknet::contract_address::ContractAddress",
+        "kind": "key"
+      }
+    ]
+  },
+  {
+    "type": "event",
+    "name": "openzeppelin_access::ownable::ownable::OwnableComponent::Event",
+    "kind": "enum",
+    "variants": [
+      {
+        "name": "OwnershipTransferred",
+        "type": "openzeppelin_access::ownable::ownable::OwnableComponent::OwnershipTransferred",
+        "kind": "nested"
+      },
+      {
+        "name": "OwnershipTransferStarted",
+        "type": "openzeppelin_access::ownable::ownable::OwnableComponent::OwnershipTransferStarted",
+        "kind": "nested"
+      }
+    ]
+  },
+  {
+    "type": "event",
+    "name": "qubyt::launcher::QubytLauncher::Launched",
+    "kind": "struct",
+    "members": [
+      {
+        "name": "token",
+        "type": "core::starknet::contract_address::ContractAddress",
+        "kind": "key"
+      },
+      {
+        "name": "creator",
+        "type": "core::starknet::contract_address::ContractAddress",
+        "kind": "key"
+      },
+      {
+        "name": "launch_index",
+        "type": "core::integer::u64",
+        "kind": "data"
+      },
+      {
+        "name": "quote_token",
+        "type": "core::starknet::contract_address::ContractAddress",
+        "kind": "data"
+      },
+      {
+        "name": "name",
+        "type": "core::byte_array::ByteArray",
+        "kind": "data"
+      },
+      {
+        "name": "symbol",
+        "type": "core::byte_array::ByteArray",
+        "kind": "data"
+      },
+      {
+        "name": "metadata_uri",
+        "type": "core::byte_array::ByteArray",
+        "kind": "data"
+      },
+      {
+        "name": "position_id",
+        "type": "core::integer::u64",
+        "kind": "data"
+      },
+      {
+        "name": "liquidity",
+        "type": "core::integer::u128",
+        "kind": "data"
+      },
+      {
+        "name": "token_is_token0",
+        "type": "core::bool",
+        "kind": "data"
+      },
+      {
+        "name": "initial_tick",
+        "type": "qubyt::ekubo::i129",
+        "kind": "data"
+      },
+      {
+        "name": "lower",
+        "type": "qubyt::ekubo::i129",
+        "kind": "data"
+      },
+      {
+        "name": "upper",
+        "type": "qubyt::ekubo::i129",
+        "kind": "data"
+      },
+      {
+        "name": "fee_bps",
+        "type": "core::integer::u16",
+        "kind": "data"
+      },
+      {
+        "name": "protocol_bps",
+        "type": "core::integer::u16",
+        "kind": "data"
+      },
+      {
+        "name": "creator_bps",
+        "type": "core::integer::u16",
+        "kind": "data"
+      },
+      {
+        "name": "holder_bps",
+        "type": "core::integer::u16",
+        "kind": "data"
+      },
+      {
+        "name": "burn_bps",
+        "type": "core::integer::u16",
+        "kind": "data"
+      },
+      {
+        "name": "creation_fee",
+        "type": "core::integer::u256",
+        "kind": "data"
+      },
+      {
+        "name": "dev_buy_amount",
+        "type": "core::integer::u256",
+        "kind": "data"
+      },
+      {
+        "name": "dev_buy_tokens",
+        "type": "core::integer::u256",
+        "kind": "data"
+      }
+    ]
+  },
+  {
+    "type": "event",
+    "name": "qubyt::launcher::QubytLauncher::FeesCollected",
+    "kind": "struct",
+    "members": [
+      {
+        "name": "token",
+        "type": "core::starknet::contract_address::ContractAddress",
+        "kind": "key"
+      },
+      {
+        "name": "quote_total",
+        "type": "core::integer::u256",
+        "kind": "data"
+      },
+      {
+        "name": "token_total",
+        "type": "core::integer::u256",
+        "kind": "data"
+      },
+      {
+        "name": "quote_protocol",
+        "type": "core::integer::u256",
+        "kind": "data"
+      },
+      {
+        "name": "quote_creator",
+        "type": "core::integer::u256",
+        "kind": "data"
+      },
+      {
+        "name": "quote_holders",
+        "type": "core::integer::u256",
+        "kind": "data"
+      },
+      {
+        "name": "quote_burn",
+        "type": "core::integer::u256",
+        "kind": "data"
+      },
+      {
+        "name": "token_protocol",
+        "type": "core::integer::u256",
+        "kind": "data"
+      },
+      {
+        "name": "token_creator",
+        "type": "core::integer::u256",
+        "kind": "data"
+      },
+      {
+        "name": "token_burned",
+        "type": "core::integer::u256",
+        "kind": "data"
+      }
+    ]
+  },
+  {
+    "type": "event",
+    "name": "qubyt::launcher::QubytLauncher::CreatorChanged",
+    "kind": "struct",
+    "members": [
+      {
+        "name": "token",
+        "type": "core::starknet::contract_address::ContractAddress",
+        "kind": "key"
+      },
+      {
+        "name": "old_creator",
+        "type": "core::starknet::contract_address::ContractAddress",
+        "kind": "data"
+      },
+      {
+        "name": "new_creator",
+        "type": "core::starknet::contract_address::ContractAddress",
+        "kind": "data"
+      }
+    ]
+  },
+  {
+    "type": "event",
+    "name": "qubyt::launcher::QubytLauncher::CreationFeeSet",
+    "kind": "struct",
+    "members": [
+      {
+        "name": "fee",
+        "type": "core::integer::u256",
+        "kind": "data"
+      }
+    ]
+  },
+  {
+    "type": "event",
+    "name": "qubyt::launcher::QubytLauncher::ProtocolBpsSet",
+    "kind": "struct",
+    "members": [
+      {
+        "name": "bps",
+        "type": "core::integer::u16",
+        "kind": "data"
+      }
+    ]
+  },
+  {
+    "type": "event",
+    "name": "qubyt::launcher::QubytLauncher::FeeRouterSet",
+    "kind": "struct",
+    "members": [
+      {
+        "name": "fee_router",
+        "type": "core::starknet::contract_address::ContractAddress",
+        "kind": "data"
+      }
+    ]
+  },
+  {
+    "type": "event",
+    "name": "qubyt::launcher::QubytLauncher::QuoteSet",
+    "kind": "struct",
+    "members": [
+      {
+        "name": "quote",
+        "type": "core::starknet::contract_address::ContractAddress",
+        "kind": "key"
+      },
+      {
+        "name": "enabled",
+        "type": "core::bool",
+        "kind": "data"
+      },
+      {
+        "name": "decimals",
+        "type": "core::integer::u8",
+        "kind": "data"
+      },
+      {
+        "name": "starting_tick",
+        "type": "qubyt::ekubo::i129",
+        "kind": "data"
+      }
+    ]
+  },
+  {
+    "type": "event",
+    "name": "qubyt::launcher::QubytLauncher::PausedSet",
+    "kind": "struct",
+    "members": [
+      {
+        "name": "paused",
+        "type": "core::bool",
+        "kind": "data"
+      }
+    ]
+  },
+  {
+    "type": "event",
+    "name": "qubyt::launcher::QubytLauncher::CreatorFeesClaimed",
+    "kind": "struct",
+    "members": [
+      {
+        "name": "token",
+        "type": "core::starknet::contract_address::ContractAddress",
+        "kind": "key"
+      },
+      {
+        "name": "account",
+        "type": "core::starknet::contract_address::ContractAddress",
+        "kind": "key"
+      },
+      {
+        "name": "quote_amount",
+        "type": "core::integer::u256",
+        "kind": "data"
+      },
+      {
+        "name": "token_amount",
+        "type": "core::integer::u256",
+        "kind": "data"
+      }
+    ]
+  },
+  {
+    "type": "event",
+    "name": "qubyt::launcher::QubytLauncher::RewardExclusionProposed",
+    "kind": "struct",
+    "members": [
+      {
+        "name": "token",
+        "type": "core::starknet::contract_address::ContractAddress",
+        "kind": "key"
+      },
+      {
+        "name": "account",
+        "type": "core::starknet::contract_address::ContractAddress",
+        "kind": "key"
+      },
+      {
+        "name": "excluded",
+        "type": "core::bool",
+        "kind": "data"
+      },
+      {
+        "name": "ready_at",
+        "type": "core::integer::u64",
+        "kind": "data"
+      },
+      {
+        "name": "expires_at",
+        "type": "core::integer::u64",
+        "kind": "data"
+      }
+    ]
+  },
+  {
+    "type": "event",
+    "name": "qubyt::launcher::QubytLauncher::RewardExclusionExecuted",
+    "kind": "struct",
+    "members": [
+      {
+        "name": "token",
+        "type": "core::starknet::contract_address::ContractAddress",
+        "kind": "key"
+      },
+      {
+        "name": "account",
+        "type": "core::starknet::contract_address::ContractAddress",
+        "kind": "key"
+      },
+      {
+        "name": "excluded",
+        "type": "core::bool",
+        "kind": "data"
+      }
+    ]
+  },
+  {
+    "type": "event",
+    "name": "qubyt::launcher::QubytLauncher::RewardExclusionCancelled",
+    "kind": "struct",
+    "members": [
+      {
+        "name": "token",
+        "type": "core::starknet::contract_address::ContractAddress",
+        "kind": "key"
+      },
+      {
+        "name": "account",
+        "type": "core::starknet::contract_address::ContractAddress",
+        "kind": "key"
+      }
+    ]
+  },
+  {
+    "type": "event",
+    "name": "qubyt::launcher::QubytLauncher::Graduated",
+    "kind": "struct",
+    "members": [
+      {
+        "name": "token",
+        "type": "core::starknet::contract_address::ContractAddress",
+        "kind": "key"
+      },
+      {
+        "name": "tick",
+        "type": "qubyt::ekubo::i129",
+        "kind": "data"
+      },
+      {
+        "name": "graduated_at",
+        "type": "core::integer::u64",
+        "kind": "data"
+      }
+    ]
+  },
+  {
+    "type": "event",
+    "name": "qubyt::launcher::QubytLauncher::LiquidityAdded",
+    "kind": "struct",
+    "members": [
+      {
+        "name": "token",
+        "type": "core::starknet::contract_address::ContractAddress",
+        "kind": "key"
+      },
+      {
+        "name": "quote_to_lp",
+        "type": "core::integer::u256",
+        "kind": "data"
+      },
+      {
+        "name": "token_to_lp",
+        "type": "core::integer::u256",
+        "kind": "data"
+      },
+      {
+        "name": "quote_added",
+        "type": "core::integer::u256",
+        "kind": "data"
+      },
+      {
+        "name": "token_added",
+        "type": "core::integer::u256",
+        "kind": "data"
+      },
+      {
+        "name": "liquidity",
+        "type": "core::integer::u128",
+        "kind": "data"
+      },
+      {
+        "name": "pending_quote",
+        "type": "core::integer::u256",
+        "kind": "data"
+      },
+      {
+        "name": "pending_token",
+        "type": "core::integer::u256",
+        "kind": "data"
+      }
+    ]
+  },
+  {
+    "type": "event",
+    "name": "qubyt::launcher::QubytLauncher::Event",
+    "kind": "enum",
+    "variants": [
+      {
+        "name": "OwnableEvent",
+        "type": "openzeppelin_access::ownable::ownable::OwnableComponent::Event",
+        "kind": "flat"
+      },
+      {
+        "name": "Launched",
+        "type": "qubyt::launcher::QubytLauncher::Launched",
+        "kind": "nested"
+      },
+      {
+        "name": "FeesCollected",
+        "type": "qubyt::launcher::QubytLauncher::FeesCollected",
+        "kind": "nested"
+      },
+      {
+        "name": "CreatorChanged",
+        "type": "qubyt::launcher::QubytLauncher::CreatorChanged",
+        "kind": "nested"
+      },
+      {
+        "name": "CreationFeeSet",
+        "type": "qubyt::launcher::QubytLauncher::CreationFeeSet",
+        "kind": "nested"
+      },
+      {
+        "name": "ProtocolBpsSet",
+        "type": "qubyt::launcher::QubytLauncher::ProtocolBpsSet",
+        "kind": "nested"
+      },
+      {
+        "name": "FeeRouterSet",
+        "type": "qubyt::launcher::QubytLauncher::FeeRouterSet",
+        "kind": "nested"
+      },
+      {
+        "name": "QuoteSet",
+        "type": "qubyt::launcher::QubytLauncher::QuoteSet",
+        "kind": "nested"
+      },
+      {
+        "name": "PausedSet",
+        "type": "qubyt::launcher::QubytLauncher::PausedSet",
+        "kind": "nested"
+      },
+      {
+        "name": "CreatorFeesClaimed",
+        "type": "qubyt::launcher::QubytLauncher::CreatorFeesClaimed",
+        "kind": "nested"
+      },
+      {
+        "name": "RewardExclusionProposed",
+        "type": "qubyt::launcher::QubytLauncher::RewardExclusionProposed",
+        "kind": "nested"
+      },
+      {
+        "name": "RewardExclusionExecuted",
+        "type": "qubyt::launcher::QubytLauncher::RewardExclusionExecuted",
+        "kind": "nested"
+      },
+      {
+        "name": "RewardExclusionCancelled",
+        "type": "qubyt::launcher::QubytLauncher::RewardExclusionCancelled",
+        "kind": "nested"
+      },
+      {
+        "name": "Graduated",
+        "type": "qubyt::launcher::QubytLauncher::Graduated",
+        "kind": "nested"
+      },
+      {
+        "name": "LiquidityAdded",
+        "type": "qubyt::launcher::QubytLauncher::LiquidityAdded",
+        "kind": "nested"
+      }
+    ]
+  }
+]
