@@ -1,0 +1,40 @@
+[package]
+name = "qubyt"
+version = "0.1.0"
+edition = "2024_07"
+cairo-version = "2.21.0"
+
+[dependencies]
+starknet = "2.21.0"
+openzeppelin_token = "4.0.1"
+openzeppelin_access = "4.0.1"
+openzeppelin_interfaces = "2.2.0"
+
+[dev-dependencies]
+snforge_std = "0.65.0"
+assert_macros = "2.21.0"
+
+[[target.starknet-contract]]
+sierra = true
+casm = true
+
+[lib]
+
+# Test-only mock contracts (Ekubo Core/Positions, ERC20, a router-like locker) are compiled only
+# with this feature. Production builds (`scarb build`) do not contain them.
+[features]
+testing = []
+
+[scripts]
+test = "snforge test --features testing"
+
+[tool.scarb]
+allow-prebuilt-plugins = ["snforge_std"]
+
+[[tool.snforge.fork]]
+name = "MAINNET"
+url = "https://starknet-rpc.publicnode.com"
+block_id.number = "18975000"
+
+[tool.fmt]
+sort-module-level-items = true
