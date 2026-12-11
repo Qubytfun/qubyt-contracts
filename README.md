@@ -40,6 +40,10 @@ Deployed on Starknet mainnet.
 | QubytLauncher | `0x7a8463abb62b8dbd2c9852ec82c9711122897eaf2b55800e22a63db03c81c06` |
 | QubytFeeRouter | `0x705a670b682eb377b39e4a33f7d6641e705c202e09d82f1251502b72ab7388d` |
 | QubytBurner | `0x605857d292eee55bd0cc14da0a4f83f014f93dbeafc95704587129f60cc0107` |
+| QubytLauncher (QBYT pair) | `0x15ad1a0a686ec1d86706be04c615f4abfe31d8f926052b6909a911006977be3` |
+| QubytBurner (QBYT pair) | `0x11a846981a2f961e244c1eecd1c5db6be694cbc03a0689f174b3dce2b894ed6` |
+| QubytLauncher (wSPYx pair) | `0x71a6d3738b31ba58d8be75df8ce1326e44f2afade83cf018517673dd17f2bcf` |
+| QubytBurner (wSPYx pair) | `0x3c981cc421f1070a6a507e96dea22375ba7b81be0b121e98e1daaedcf38a2d3` |
 
 Each launched token is a `QubytToken` deployed by the launcher.
 
