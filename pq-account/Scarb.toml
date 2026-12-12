@@ -1,0 +1,36 @@
+[package]
+name = "qubyt_pq"
+version = "0.1.0"
+edition = "2024_07"
+cairo-version = "2.21.0"
+
+# Falcon-512 support first ships in OpenZeppelin cairo-contracts v4.1.0-rc.0 (a release candidate,
+# not on the Scarb registry yet). Pin the exact commit of that tag.
+[dependencies]
+starknet = "2.21.0"
+openzeppelin_account = { git = "https://github.com/OpenZeppelin/cairo-contracts.git", rev = "37b0ce066755a68ee7af44bccb746d02cb0da8a9" }
+openzeppelin_interfaces = { git = "https://github.com/OpenZeppelin/cairo-contracts.git", rev = "37b0ce066755a68ee7af44bccb746d02cb0da8a9" }
+openzeppelin_introspection = { git = "https://github.com/OpenZeppelin/cairo-contracts.git", rev = "37b0ce066755a68ee7af44bccb746d02cb0da8a9" }
+openzeppelin_upgrades = { git = "https://github.com/OpenZeppelin/cairo-contracts.git", rev = "37b0ce066755a68ee7af44bccb746d02cb0da8a9" }
+
+[dev-dependencies]
+snforge_std = "0.65.0"
+assert_macros = "2.21.0"
+
+[[target.starknet-contract]]
+sierra = true
+casm = true
+
+[lib]
+
+[scripts]
+test = "snforge test"
+
+[tool.scarb]
+allow-prebuilt-plugins = ["snforge_std"]
+
+[tool.fmt]
+sort-module-level-items = true
+
+[profile.release.cairo]
+inlining-strategy = "avoid"
