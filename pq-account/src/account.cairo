@@ -10,7 +10,7 @@
 //! - SRC9 outside execution v2, so a paymaster can sponsor gas;
 //! - `upgrade` is callable only by the account itself.
 //!
-//! UNAUDITED release-candidate code. Testnet use only until OpenZeppelin ships a final release.
+//! Built on release-candidate code. Testnet use only until OpenZeppelin ships a final release.
 #[starknet::contract(account)]
 pub mod QubytQuantumAccount {
     use openzeppelin_account::extensions::SRC9Component;
