@@ -1,0 +1,138 @@
+{
+  "network": "sepolia",
+  "version": 2,
+  "classes": {
+    "QubytPriceFeed": "0x5f6dcb9973a738f674b454161d2f5b8a7174ea0f754c39ff8209cee64d6203a",
+    "QubytOracleRouter": "0x3e4123763ddb304f5ce133f0b87d11d3349b234937339e83e26b81c34e83785",
+    "QubytPerps": "0x49d0ead69f792f1c15620ccb08acedbc24512ea578ce18e73b14e2696fb7368",
+    "QubytQuantumAccount": "0x569d5f9c8bc02b5c3cddaa4ee355ac994361cdd20e33cc77d6cfb397e9083e"
+  },
+  "tusd": "0x58782c39d5479e48a335b5916da4ef6d126205a9cfc3c28ba5002853fbf1d54",
+  "signerA": "0x4b3d76c0590388891ba67acdfc83099fbad4396e56457c5b136caba1be47137",
+  "signerB": "0x2b41f66ab662980d732e73bc61499aa0871bb4d9960639d8f00d59fb72c8b2f",
+  "executor": "0x4b3d76c0590388891ba67acdfc83099fbad4396e56457c5b136caba1be47137",
+  "feed": "0x4ff148cec1870656218f2b71f6c0655ae2a2460fc5aa3a49b12423d24a6bf48",
+  "router": "0x5db376bdb08096bc2ec86ea871319f9e3dd5f3587d0c4a9dcbd0454865d227d",
+  "perps": "0x49469baeb7f62f0f7505042d881ce4fd48a770db826aa8df887993e6912f82c",
+  "oracle": "0x36031daa264c24520b11d93af622c848b2499b66b41d611bac95e13cfca131a",
+  "feedConfig": {
+    "maxMove": 2000,
+    "maxHourly": 2500,
+    "minSigners": 2,
+    "maxDisagree": 100,
+    "window": 60
+  },
+  "deployedAt": "2026-12-12T08:56:40.888Z",
+  "configureTx": "0x1a0674f0734ec35ca54a703c445a1566bf50a7e86de84f833da25fbbf7cffa5",
+  "markets": [
+    {
+      "id": 0,
+      "pair": "BTC/USD"
+    },
+    {
+      "id": 1,
+      "pair": "ETH/USD"
+    },
+    {
+      "id": 2,
+      "pair": "STRK/USD"
+    },
+    {
+      "id": 3,
+      "pair": "SOL/USD"
+    },
+    {
+      "id": 4,
+      "pair": "DOGE/USD"
+    },
+    {
+      "id": 5,
+      "pair": "XRP/USD"
+    },
+    {
+      "id": 6,
+      "pair": "BNB/USD"
+    },
+    {
+      "id": 7,
+      "pair": "AVAX/USD"
+    },
+    {
+      "id": 8,
+      "pair": "LINK/USD"
+    },
+    {
+      "id": 9,
+      "pair": "SUI/USD"
+    },
+    {
+      "id": 10,
+      "pair": "HYPE/USD"
+    },
+    {
+      "id": 11,
+      "pair": "AAPL/USD"
+    },
+    {
+      "id": 12,
+      "pair": "TSLA/USD"
+    },
+    {
+      "id": 13,
+      "pair": "NVDA/USD"
+    },
+    {
+      "id": 14,
+      "pair": "MSFT/USD"
+    },
+    {
+      "id": 15,
+      "pair": "AMZN/USD"
+    },
+    {
+      "id": 16,
+      "pair": "GOOGL/USD"
+    },
+    {
+      "id": 17,
+      "pair": "META/USD"
+    },
+    {
+      "id": 18,
+      "pair": "COIN/USD"
+    },
+    {
+      "id": 19,
+      "pair": "MSTR/USD"
+    },
+    {
+      "id": 20,
+      "pair": "SPY/USD"
+    },
+    {
+      "id": 21,
+      "pair": "QQQ/USD"
+    },
+    {
+      "id": 22,
+      "pair": "XAU/USD"
+    },
+    {
+      "id": 23,
+      "pair": "XAG/USD"
+    },
+    {
+      "id": 24,
+      "pair": "WTI/USD"
+    },
+    {
+      "id": 25,
+      "pair": "EUR/USD"
+    },
+    {
+      "id": 26,
+      "pair": "GBP/USD"
+    }
+  ],
+  "seedTx": "0x60e3fa162e18ca69d5918dfce588ba10b9c67255fa572ea8deb2d207b113193"
+}
