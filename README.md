@@ -58,6 +58,17 @@ Each launched token is a `QubytToken` deployed by the launcher.
 | QubytFeeRouter | `0x2d48e2dc93f2bb8aa2d4169c1761a7dc97e2ab3d245408e719c8806792f8578` |
 | QubytBurner | `0x6c94ee235ce269e150a1f1421f4a2c64679b4b9910f4fd15109fbaae7611b58` |
 
+## Perps (Starknet Sepolia testnet)
+
+Two more packages live in their own folders, each with its own `Scarb.toml`:
+
+| Folder | What it is |
+|---|---|
+| [`perps/`](perps) | Qubyt Perps: perpetual futures with one USDC pool as counterparty, oracle prices and an optional post-quantum gate. 27 testnet markets. |
+| [`pq-account/`](pq-account) | Qubyt Quantum Account: a Falcon-512 (post-quantum) Starknet account, OpenZeppelin's preset under Qubyt's name. |
+
+Both are testnet only and not audited. Try them at [qubyt.fun/perps](https://qubyt.fun/perps).
+
 These contracts have not had a third-party audit. Use at your own risk.
 
 ## License
