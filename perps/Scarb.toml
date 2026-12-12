@@ -1,0 +1,38 @@
+[package]
+name = "qubyt_perps"
+version = "0.1.0"
+edition = "2024_07"
+cairo-version = "2.21.0"
+
+[dependencies]
+starknet = "2.21.0"
+openzeppelin_token = "4.0.1"
+openzeppelin_access = "4.0.1"
+openzeppelin_interfaces = "2.2.0"
+
+[dev-dependencies]
+snforge_std = "0.65.0"
+assert_macros = "2.21.0"
+
+[[target.starknet-contract]]
+sierra = true
+casm = true
+
+[lib]
+
+# Test-only mocks are compiled only with this feature.
+[features]
+testing = []
+
+[scripts]
+test = "snforge test --features testing"
+
+[tool.scarb]
+allow-prebuilt-plugins = ["snforge_std"]
+
+[tool.fmt]
+sort-module-level-items = true
+
+# Smaller classes = cheaper declares. Release builds avoid inlining.
+[profile.release.cairo]
+inlining-strategy = 8
