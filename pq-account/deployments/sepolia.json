@@ -1,0 +1,8 @@
+{
+  "network": "sepolia",
+  "classHash": "0x569d5f9c8bc02b5c3cddaa4ee355ac994361cdd20e33cc77d6cfb397e9083e",
+  "account": "0x6149aebd11c30941812098bbb460c649febe13255f3547ef63fc0c18c9727eb",
+  "publicKeyFelts": 29,
+  "deployTx": "0x9c560467a84959f14be12aa55168461204249608f3643548c367d6428c5ae8",
+  "firstTradeTx": "0x5cbfea1cbf8330027d2a9b72b7fbf86cb86551868be81326545f6af0289e643"
+}
