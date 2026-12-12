@@ -2,6 +2,12 @@
 //!
 //! - Traders open long/short positions on synthetic markets (BTC/USD, ETH/USD, STRK/USD, ...)
 //!   with USDC margin. One position per (trader, market); isolated margin.
+//! - Two-step orders: every trade and every LP deposit/withdrawal is first an ORDER (funds are
+//!   escrowed), then an executor (keeper) fills it with a price published AFTER the order was
+//!   made. Nobody can trade at a price they already know is old, which is what lets an
+//!   oracle-priced pool survive slow price updates.
+//! - Markets that follow real-world trading hours (stocks, gold, FX) can be marked closed; while
+//!   closed nothing trades or liquidates there and the pool values them at their last price.
 //! - The liquidity pool (QLP shares) is the counterparty to every trade: it pays winners and
 //!   keeps what losers lose.
 //! - Prices come from an oracle with Pragma's ABI (Pragma or `QubytPriceFeed`).
@@ -13,7 +19,7 @@
 //! Units: USD values and prices are 1e18-scaled. Sizes are 1e18-scaled units of the base asset.
 //! Collateral token amounts are converted with `collateral_scale` = 10^(18 - decimals).
 //!
-//! PROTOTYPE, NOT AUDITED. See ../SECURITY.md before any mainnet use.
+//! Prototype: testnet first.
 
 use starknet::{ClassHash, ContractAddress};
 
@@ -62,6 +68,36 @@ pub struct Position {
     pub last_change: u64,
 }
 
+pub const ORDER_INCREASE: u8 = 1;
+pub const ORDER_DECREASE: u8 = 2;
+pub const ORDER_DEPOSIT: u8 = 3;
+pub const ORDER_WITHDRAW: u8 = 4;
+
+pub const STATUS_PENDING: u8 = 1;
+pub const STATUS_EXECUTED: u8 = 2;
+pub const STATUS_CANCELLED: u8 = 3;
+
+#[derive(Drop, Copy, Serde, starknet::Store, PartialEq, Debug)]
+pub struct Order {
+    /// ORDER_INCREASE / ORDER_DECREASE / ORDER_DEPOSIT / ORDER_WITHDRAW
+    pub kind: u8,
+    /// STATUS_PENDING / STATUS_EXECUTED / STATUS_CANCELLED
+    pub status: u8,
+    pub account: ContractAddress,
+    pub market_id: u32,
+    pub is_long: bool,
+    /// increase: collateral (tokens, escrowed); decrease: collateral_out (tokens);
+    /// deposit: tokens (escrowed); withdraw: shares (escrowed)
+    pub amount: u256,
+    /// increase / decrease: size delta (1e18 base units)
+    pub size_delta: u256,
+    /// increase / decrease: acceptable price (1e18); deposit: min shares; withdraw: min tokens
+    pub limit: u256,
+    /// tokens paid to the executor that fills it (refunded if the account cancels)
+    pub execution_fee: u256,
+    pub created_at: u64,
+}
+
 #[derive(Drop, Copy, Serde, Default, PartialEq, Debug)]
 pub struct PositionStatus {
     pub mark_price: u256,
@@ -78,30 +114,38 @@ pub struct PositionStatus {
 
 #[starknet::interface]
 pub trait IQubytPerps<T> {
-    // ---- trading ----
-    /// Opens or grows a position. Pulls `collateral_amount` (token units) from the caller first.
-    /// `acceptable_price` (1e18): longs execute at or below it, shorts at or above it.
-    fn increase_position(
+    // ---- orders: made by the account, filled later by an executor at a newer price ----
+    /// Order to open or grow a position. Escrows `collateral_amount` + the execution fee (tokens).
+    /// `acceptable_price` (1e18): longs fill at or below it, shorts at or above it.
+    fn create_increase_order(
         ref self: T,
         market_id: u32,
         is_long: bool,
         collateral_amount: u256,
         size_delta: u256,
         acceptable_price: u256,
-    );
-    /// Shrinks or closes a position (size_delta == size closes it and pays everything out) and/or
-    /// withdraws `collateral_out` (token units) from what stays open.
-    /// `acceptable_price`: longs execute at or above it, shorts at or below it.
-    fn decrease_position(
+    ) -> u64;
+    /// Order to shrink or close a position (size_delta == size closes it and pays everything out)
+    /// and/or withdraw `collateral_out` (tokens) from what stays open. Escrows the execution fee.
+    /// `acceptable_price`: longs fill at or above it, shorts at or below it.
+    fn create_decrease_order(
         ref self: T, market_id: u32, size_delta: u256, collateral_out: u256, acceptable_price: u256,
-    );
+    ) -> u64;
+    /// LP deposit order. Escrows `amount` + the execution fee (tokens).
+    fn create_deposit_order(ref self: T, amount: u256, min_shares: u256) -> u64;
+    /// LP withdrawal order. Escrows `shares` (and the execution fee in tokens).
+    fn create_withdraw_order(ref self: T, shares: u256, min_amount: u256) -> u64;
+    /// Executor only. Fills a pending order with prices published after it was made (and no
+    /// older than `max_exec_age`). Reverts if it cannot be filled; the executor then cancels it.
+    fn execute_order(ref self: T, order_id: u64);
+    /// The account may cancel its own order after `cancel_delay` (everything refunded); an
+    /// executor may cancel any pending order (the execution fee goes to the executor).
+    fn cancel_order(ref self: T, order_id: u64);
+
+    // ---- instant actions that cannot be gamed with an old price ----
     fn add_collateral(ref self: T, market_id: u32, amount: u256);
     /// Permissionless. Closes an under-margined position; the caller earns `liquidation_fee`.
     fn liquidate(ref self: T, trader: ContractAddress, market_id: u32);
-
-    // ---- liquidity ----
-    fn add_liquidity(ref self: T, amount: u256, min_shares: u256) -> u256;
-    fn remove_liquidity(ref self: T, shares: u256, min_amount: u256) -> u256;
     /// Permissionless: sends the protocol's fee share to `fee_recipient`.
     fn claim_protocol_fees(ref self: T) -> u256;
 
@@ -127,8 +171,19 @@ pub trait IQubytPerps<T> {
     fn is_allowed_class(self: @T, class_hash: ClassHash) -> bool;
     /// (oracle, max_age_seconds, min_sources)
     fn oracle_config(self: @T) -> (ContractAddress, u64, u32);
-    /// (fee_recipient, protocol_fee_bps, lp_cooldown, max_util_bps, liquidation_fee, min_collateral, paused)
+    /// (fee_recipient, protocol_fee_bps, lp_cooldown, max_util_bps, liquidation_fee,
+    /// min_collateral, paused)
     fn params(self: @T) -> (ContractAddress, u32, u64, u32, u256, u256, bool);
+    fn order_count(self: @T) -> u64;
+    fn get_order(self: @T, order_id: u64) -> Order;
+    /// Pending orders among ids [start, start + limit).
+    fn pending_orders(self: @T, start: u64, limit: u32) -> Array<(u64, Order)>;
+    /// (execution_fee tokens, cancel_delay seconds, max_exec_age seconds)
+    fn order_config(self: @T) -> (u256, u64, u64);
+    fn is_executor(self: @T, who: ContractAddress) -> bool;
+    fn is_market_closed(self: @T, market_id: u32) -> bool;
+    /// Tokens held for pending orders (not part of the pool).
+    fn escrowed(self: @T) -> u256;
 
     // ---- owner ----
     fn add_market(ref self: T, config: MarketConfig) -> u32;
@@ -143,6 +198,10 @@ pub trait IQubytPerps<T> {
     fn set_max_util_bps(ref self: T, bps: u32);
     fn set_liquidation_fee(ref self: T, usd: u256);
     fn set_min_collateral(ref self: T, usd: u256);
+    fn set_executor(ref self: T, who: ContractAddress, allowed: bool);
+    fn set_order_config(ref self: T, execution_fee: u256, cancel_delay: u64, max_exec_age: u64);
+    /// Owner or executor: open/close markets for trading hours.
+    fn set_markets_closed(ref self: T, markets: Span<(u32, bool)>);
 }
 
 pub const E18: u256 = 1_000_000_000_000_000_000;
@@ -167,13 +226,15 @@ pub mod QubytPerps {
     };
     use crate::oracle::{DataType, IPragmaOracleDispatcher, IPragmaOracleDispatcherTrait};
     use super::{
-        BPS, E18, MAX_FUNDING_FACTOR, MAX_LIQ_FEE, MarketConfig, Position, PositionStatus,
-        SideState,
+        BPS, E18, MAX_FUNDING_FACTOR, MAX_LIQ_FEE, MarketConfig, ORDER_DECREASE, ORDER_DEPOSIT,
+        ORDER_INCREASE, ORDER_WITHDRAW, Order, Position, PositionStatus, STATUS_CANCELLED,
+        STATUS_EXECUTED, STATUS_PENDING, SideState,
     };
 
     component!(path: OwnableComponent, storage: ownable, event: OwnableEvent);
     #[abi(embed_v0)]
-    impl OwnableMixinImpl = OwnableComponent::OwnableTwoStepMixinImpl<ContractState>;
+    impl OwnableMixinImpl =
+        OwnableComponent::OwnableTwoStepMixinImpl<ContractState>;
     impl OwnableInternalImpl = OwnableComponent::InternalImpl<ContractState>;
 
     #[storage]
@@ -204,6 +265,14 @@ pub mod QubytPerps {
         total_shares: u256,
         shares: Map<ContractAddress, u256>,
         lp_unlock: Map<ContractAddress, u64>,
+        executors: Map<ContractAddress, bool>,
+        orders: Map<u64, Order>,
+        order_count: u64,
+        execution_fee: u256,
+        cancel_delay: u64,
+        max_exec_age: u64,
+        market_closed: Map<u32, bool>,
+        escrowed: u256,
     }
 
     #[event]
@@ -220,6 +289,44 @@ pub mod QubytPerps {
         MarketSet: MarketSet,
         ProtocolFeesClaimed: ProtocolFeesClaimed,
         ConfigChanged: ConfigChanged,
+        OrderCreated: OrderCreated,
+        OrderExecuted: OrderExecuted,
+        OrderCancelled: OrderCancelled,
+        MarketClosed: MarketClosed,
+    }
+
+    #[derive(Drop, starknet::Event)]
+    pub struct OrderCreated {
+        #[key]
+        pub order_id: u64,
+        #[key]
+        pub account: ContractAddress,
+        pub order: Order,
+    }
+
+    #[derive(Drop, starknet::Event)]
+    pub struct OrderExecuted {
+        #[key]
+        pub order_id: u64,
+        #[key]
+        pub account: ContractAddress,
+        pub executor: ContractAddress,
+    }
+
+    #[derive(Drop, starknet::Event)]
+    pub struct OrderCancelled {
+        #[key]
+        pub order_id: u64,
+        #[key]
+        pub account: ContractAddress,
+        pub by: ContractAddress,
+    }
+
+    #[derive(Drop, starknet::Event)]
+    pub struct MarketClosed {
+        #[key]
+        pub market_id: u32,
+        pub closed: bool,
     }
 
     #[derive(Drop, starknet::Event)]
@@ -336,6 +443,8 @@ pub mod QubytPerps {
         self.max_util_bps.write(8000);
         self.liquidation_fee.write(E18); // 1 USD
         self.min_collateral.write(5 * E18); // 5 USD
+        self.cancel_delay.write(120);
+        self.max_exec_age.write(60);
     }
 
     // ------------------------------------------------------------------ math
@@ -434,19 +543,85 @@ pub mod QubytPerps {
             self.markets.read(market_id)
         }
 
-        /// Oracle price, 1e18-scaled. Reverts on stale, thin or zero prices.
-        fn read_price(self: @ContractState, pair_id: felt252) -> u256 {
+        /// (price 1e18, timestamp) with no age check. Reverts on thin or zero prices.
+        fn read_raw(self: @ContractState, pair_id: felt252) -> (u256, u64) {
             let r = IPragmaOracleDispatcher { contract_address: self.oracle.read() }
                 .get_data_median(DataType::SpotEntry(pair_id));
             assert(r.price > 0, 'BAD_PRICE');
             assert(r.num_sources_aggregated >= self.min_oracle_sources.read(), 'ORACLE_SOURCES');
-            assert(
-                r.last_updated_timestamp + self.max_oracle_age.read() >= get_block_timestamp(),
-                'STALE_PRICE',
-            );
             assert(r.decimals <= 18, 'DECIMALS');
             let p: u256 = r.price.into();
-            p * pow10(18 - r.decimals)
+            (p * pow10(18 - r.decimals), r.last_updated_timestamp)
+        }
+
+        /// Price no older than `max_age` and, when `after` > 0, published strictly after `after`.
+        fn price_with(self: @ContractState, pair_id: felt252, max_age: u64, after: u64) -> u256 {
+            let (p, ts) = self.read_raw(pair_id);
+            assert(ts + max_age >= get_block_timestamp(), 'STALE_PRICE');
+            assert(after == 0 || ts > after, 'PRICE_NOT_NEWER');
+            p
+        }
+
+        /// Price for views and liquidations: fresh within `max_oracle_age`.
+        fn read_price(self: @ContractState, pair_id: felt252) -> u256 {
+            self.price_with(pair_id, self.max_oracle_age.read(), 0)
+        }
+
+        /// Price to fill an order made at `created_at`: newer than the order, within
+        /// `max_exec_age`.
+        fn exec_price_for(self: @ContractState, pair_id: felt252, created_at: u64) -> u256 {
+            self.price_with(pair_id, self.max_exec_age.read(), created_at)
+        }
+
+        /// Price used to value open interest: closed markets use their last price whatever its
+        /// age; open ones must be fresh (and newer than `after` when `after` > 0).
+        fn mark_price(self: @ContractState, market_id: u32, after: u64) -> u256 {
+            let pair_id = self.markets.read(market_id).pair_id;
+            if self.market_closed.read(market_id) {
+                let (p, _) = self.read_raw(pair_id);
+                return p;
+            }
+            self.price_with(pair_id, self.max_oracle_age.read(), after)
+        }
+
+        fn assert_open(self: @ContractState, market_id: u32) {
+            assert(!self.market_closed.read(market_id), 'MARKET_CLOSED');
+        }
+
+        fn assert_executor(self: @ContractState) {
+            assert(self.executors.read(get_caller_address()), 'NOT_EXECUTOR');
+        }
+
+        /// Pulls `tokens` from `from` into escrow.
+        fn escrow_in(ref self: ContractState, from: ContractAddress, tokens: u256) {
+            if tokens == 0 {
+                return;
+            }
+            let ok = IERC20Dispatcher { contract_address: self.collateral.read() }
+                .transfer_from(from, get_contract_address(), tokens);
+            assert(ok, 'TRANSFER_FROM');
+            self.escrowed.write(self.escrowed.read() + tokens);
+        }
+
+        /// Releases `tokens` from escrow, sending them to `to` (or keeping them, to = zero).
+        fn escrow_out(ref self: ContractState, to: ContractAddress, tokens: u256) {
+            if tokens == 0 {
+                return;
+            }
+            self.escrowed.write(self.escrowed.read() - tokens);
+            if to.is_non_zero() {
+                let ok = IERC20Dispatcher { contract_address: self.collateral.read() }
+                    .transfer(to, tokens);
+                assert(ok, 'TRANSFER');
+            }
+        }
+
+        fn new_order(ref self: ContractState, order: Order) -> u64 {
+            let id = self.order_count.read();
+            self.orders.write(id, order);
+            self.order_count.write(id + 1);
+            self.emit(OrderCreated { order_id: id, account: order.account, order });
+            id
         }
 
         /// Side funding indexes (long, short) as of now, without writing.
@@ -611,8 +786,8 @@ pub mod QubytPerps {
         }
 
         /// (pool value, largest single-side OI notional across markets). Prices every market
-        /// that has open interest.
-        fn valuation(self: @ContractState) -> (u256, u256) {
+        /// that has open interest (see `mark_price`).
+        fn valuation(self: @ContractState, after: u64) -> (u256, u256) {
             let mut plus = self.pool_amount.read();
             let mut minus: u256 = 0;
             let mut max_side: u256 = 0;
@@ -623,7 +798,7 @@ pub mod QubytPerps {
                 if long.size + short.size == 0 {
                     continue;
                 }
-                let price = self.read_price(self.markets.read(id).pair_id);
+                let price = self.mark_price(id, after);
                 let (li, si) = self.funding_after(id, price);
                 let ln = notional(long.size, price);
                 let sn = notional(short.size, price);
@@ -654,25 +829,21 @@ pub mod QubytPerps {
         }
     }
 
-    // ------------------------------------------------------------------ external
+    // ------------------------------------------------------------------ order execution
 
-    #[abi(embed_v0)]
-    impl PerpsImpl of super::IQubytPerps<ContractState> {
-        fn increase_position(
-            ref self: ContractState,
-            market_id: u32,
-            is_long: bool,
-            collateral_amount: u256,
-            size_delta: u256,
-            acceptable_price: u256,
-        ) {
-            self.assert_live();
-            let trader = get_caller_address();
-            self.assert_pq(trader);
-            assert(size_delta > 0, 'ZERO_SIZE');
+    #[generate_trait]
+    impl Exec of ExecTrait {
+        fn do_increase(ref self: ContractState, o: @Order) {
+            let o = *o;
+            let trader = o.account;
+            let market_id = o.market_id;
+            let is_long = o.is_long;
+            let size_delta = o.size_delta;
+            let acceptable_price = o.limit;
             let cfg = self.market(market_id);
             assert(cfg.active, 'MARKET_INACTIVE');
-            let price = self.read_price(cfg.pair_id);
+            self.assert_open(market_id);
+            let price = self.exec_price_for(cfg.pair_id, o.created_at);
             self.accrue_funding(market_id, price);
             let side_idx = self.side_idx(market_id, is_long);
 
@@ -688,7 +859,9 @@ pub mod QubytPerps {
             } else {
                 p = Position { is_long, ..Default::default() };
             }
-            p.collateral += self.pull(trader, collateral_amount);
+            // the escrowed collateral joins the position
+            self.escrow_out(Zero::zero(), o.amount);
+            p.collateral += o.amount * self.collateral_scale.read();
 
             let exec = exec_price(price, cfg.spread_bps, is_long, true);
             if is_long {
@@ -741,21 +914,20 @@ pub mod QubytPerps {
                 );
         }
 
-        fn decrease_position(
-            ref self: ContractState,
-            market_id: u32,
-            size_delta: u256,
-            collateral_out: u256,
-            acceptable_price: u256,
-        ) {
-            self.assert_live();
-            let trader = get_caller_address();
+        fn do_decrease(ref self: ContractState, o: @Order) {
+            let o = *o;
+            let trader = o.account;
+            let market_id = o.market_id;
+            let size_delta = o.size_delta;
+            let collateral_out = o.amount;
+            let acceptable_price = o.limit;
             let cfg = self.market(market_id);
+            self.assert_open(market_id);
             let mut p = self.positions.read((trader, market_id));
             assert(p.size > 0, 'NO_POSITION');
+            assert(p.is_long == o.is_long, 'SIDE_CHANGED');
             assert(size_delta <= p.size, 'SIZE');
-            assert(size_delta > 0 || collateral_out > 0, 'NOTHING');
-            let price = self.read_price(cfg.pair_id);
+            let price = self.exec_price_for(cfg.pair_id, o.created_at);
             self.accrue_funding(market_id, price);
             let side_idx = self.side_idx(market_id, p.is_long);
             self.side_remove(market_id, @p);
@@ -844,6 +1016,220 @@ pub mod QubytPerps {
                 );
         }
 
+        fn do_deposit(ref self: ContractState, o: @Order) {
+            let o = *o;
+            let lp = o.account;
+            let amount = o.amount;
+            let (value, _) = self.valuation(o.created_at);
+            let supply = self.total_shares.read();
+            let usd = amount * self.collateral_scale.read();
+            let shares = if supply == 0 {
+                usd
+            } else {
+                assert(value > 0, 'POOL_INSOLVENT');
+                mul_div(usd, supply, value)
+            };
+            assert(shares > 0 && shares >= o.limit, 'SLIPPAGE');
+            self.escrow_out(Zero::zero(), amount);
+            self.pool_add(usd);
+            self.total_shares.write(supply + shares);
+            self.shares.write(lp, self.shares.read(lp) + shares);
+            self.lp_unlock.write(lp, get_block_timestamp() + self.lp_cooldown.read());
+            self.emit(LiquidityAdded { lp, amount, shares });
+        }
+
+        /// The shares were taken from the LP when the order was made.
+        fn do_withdraw(ref self: ContractState, o: @Order) {
+            let o = *o;
+            let lp = o.account;
+            let shares = o.amount;
+            let (value, max_side) = self.valuation(o.created_at);
+            let supply = self.total_shares.read();
+            let usd = mul_div(shares, value, supply);
+            let pool = self.pool_amount.read();
+            assert(usd <= pool, 'POOL_CAP');
+            assert(max_side * BPS <= (pool - usd) * self.max_util_bps.read().into(), 'POOL_CAP');
+            self.total_shares.write(supply - shares);
+            self.pool_amount.write(pool - usd);
+            let tokens = self.push_usd(lp, usd);
+            assert(tokens >= o.limit, 'SLIPPAGE');
+            self.emit(LiquidityRemoved { lp, amount: tokens, shares });
+        }
+    }
+
+    // ------------------------------------------------------------------ external
+
+    #[abi(embed_v0)]
+    impl PerpsImpl of super::IQubytPerps<ContractState> {
+        fn create_increase_order(
+            ref self: ContractState,
+            market_id: u32,
+            is_long: bool,
+            collateral_amount: u256,
+            size_delta: u256,
+            acceptable_price: u256,
+        ) -> u64 {
+            self.assert_live();
+            let account = get_caller_address();
+            self.assert_pq(account);
+            assert(size_delta > 0, 'ZERO_SIZE');
+            let cfg = self.market(market_id);
+            assert(cfg.active, 'MARKET_INACTIVE');
+            self.assert_open(market_id);
+            let p = self.positions.read((account, market_id));
+            assert(p.size == 0 || p.is_long == is_long, 'OPPOSITE_SIDE');
+            let fee = self.execution_fee.read();
+            self.escrow_in(account, collateral_amount + fee);
+            self
+                .new_order(
+                    Order {
+                        kind: ORDER_INCREASE,
+                        status: STATUS_PENDING,
+                        account,
+                        market_id,
+                        is_long,
+                        amount: collateral_amount,
+                        size_delta,
+                        limit: acceptable_price,
+                        execution_fee: fee,
+                        created_at: get_block_timestamp(),
+                    },
+                )
+        }
+
+        fn create_decrease_order(
+            ref self: ContractState,
+            market_id: u32,
+            size_delta: u256,
+            collateral_out: u256,
+            acceptable_price: u256,
+        ) -> u64 {
+            self.assert_live();
+            let account = get_caller_address();
+            let _cfg = self.market(market_id);
+            self.assert_open(market_id);
+            let p = self.positions.read((account, market_id));
+            assert(p.size > 0, 'NO_POSITION');
+            assert(size_delta <= p.size, 'SIZE');
+            assert(size_delta > 0 || collateral_out > 0, 'NOTHING');
+            let fee = self.execution_fee.read();
+            self.escrow_in(account, fee);
+            self
+                .new_order(
+                    Order {
+                        kind: ORDER_DECREASE,
+                        status: STATUS_PENDING,
+                        account,
+                        market_id,
+                        is_long: p.is_long,
+                        amount: collateral_out,
+                        size_delta,
+                        limit: acceptable_price,
+                        execution_fee: fee,
+                        created_at: get_block_timestamp(),
+                    },
+                )
+        }
+
+        fn create_deposit_order(ref self: ContractState, amount: u256, min_shares: u256) -> u64 {
+            self.assert_live();
+            let account = get_caller_address();
+            self.assert_pq(account);
+            assert(amount > 0, 'ZERO_AMOUNT');
+            let fee = self.execution_fee.read();
+            self.escrow_in(account, amount + fee);
+            self
+                .new_order(
+                    Order {
+                        kind: ORDER_DEPOSIT,
+                        status: STATUS_PENDING,
+                        account,
+                        market_id: 0,
+                        is_long: false,
+                        amount,
+                        size_delta: 0,
+                        limit: min_shares,
+                        execution_fee: fee,
+                        created_at: get_block_timestamp(),
+                    },
+                )
+        }
+
+        fn create_withdraw_order(ref self: ContractState, shares: u256, min_amount: u256) -> u64 {
+            self.assert_live();
+            let account = get_caller_address();
+            assert(shares > 0, 'ZERO_AMOUNT');
+            let held = self.shares.read(account);
+            assert(shares <= held, 'SHARES');
+            assert(get_block_timestamp() >= self.lp_unlock.read(account), 'COOLDOWN');
+            self.shares.write(account, held - shares);
+            let fee = self.execution_fee.read();
+            self.escrow_in(account, fee);
+            self
+                .new_order(
+                    Order {
+                        kind: ORDER_WITHDRAW,
+                        status: STATUS_PENDING,
+                        account,
+                        market_id: 0,
+                        is_long: false,
+                        amount: shares,
+                        size_delta: 0,
+                        limit: min_amount,
+                        execution_fee: fee,
+                        created_at: get_block_timestamp(),
+                    },
+                )
+        }
+
+        fn execute_order(ref self: ContractState, order_id: u64) {
+            self.assert_live();
+            self.assert_executor();
+            let o = self.orders.read(order_id);
+            assert(o.status == STATUS_PENDING, 'NOT_PENDING');
+            // mark first: the fill below makes external token calls
+            let filled = Order { status: STATUS_EXECUTED, ..o };
+            self.orders.write(order_id, filled);
+            if o.kind == ORDER_INCREASE {
+                self.do_increase(@o);
+            } else if o.kind == ORDER_DECREASE {
+                self.do_decrease(@o);
+            } else if o.kind == ORDER_DEPOSIT {
+                self.do_deposit(@o);
+            } else {
+                self.do_withdraw(@o);
+            }
+            let executor = get_caller_address();
+            self.escrow_out(executor, o.execution_fee);
+            self.emit(OrderExecuted { order_id, account: o.account, executor });
+        }
+
+        fn cancel_order(ref self: ContractState, order_id: u64) {
+            let o = self.orders.read(order_id);
+            assert(o.status == STATUS_PENDING, 'NOT_PENDING');
+            let by = get_caller_address();
+            let by_executor = self.executors.read(by);
+            if !by_executor {
+                assert(by == o.account, 'NOT_YOUR_ORDER');
+                assert(
+                    get_block_timestamp() >= o.created_at + self.cancel_delay.read(), 'TOO_EARLY',
+                );
+            }
+            self.orders.write(order_id, Order { status: STATUS_CANCELLED, ..o });
+            if o.kind == ORDER_INCREASE || o.kind == ORDER_DEPOSIT {
+                self.escrow_out(o.account, o.amount);
+            } else if o.kind == ORDER_WITHDRAW {
+                self.shares.write(o.account, self.shares.read(o.account) + o.amount);
+            }
+            let fee_to = if by_executor {
+                by
+            } else {
+                o.account
+            };
+            self.escrow_out(fee_to, o.execution_fee);
+            self.emit(OrderCancelled { order_id, account: o.account, by });
+        }
+
         fn add_collateral(ref self: ContractState, market_id: u32, amount: u256) {
             self.assert_live();
             let trader = get_caller_address();
@@ -860,6 +1246,7 @@ pub mod QubytPerps {
         fn liquidate(ref self: ContractState, trader: ContractAddress, market_id: u32) {
             self.assert_live();
             let cfg = self.market(market_id);
+            self.assert_open(market_id);
             let p = self.positions.read((trader, market_id));
             assert(p.size > 0, 'NO_POSITION');
             let price = self.read_price(cfg.pair_id);
@@ -904,53 +1291,6 @@ pub mod QubytPerps {
                 );
         }
 
-        fn add_liquidity(ref self: ContractState, amount: u256, min_shares: u256) -> u256 {
-            self.assert_live();
-            let lp = get_caller_address();
-            self.assert_pq(lp);
-            assert(amount > 0, 'ZERO_AMOUNT');
-            let (value, _) = self.valuation();
-            let supply = self.total_shares.read();
-            let usd = amount * self.collateral_scale.read();
-            let shares = if supply == 0 {
-                usd
-            } else {
-                assert(value > 0, 'POOL_INSOLVENT');
-                mul_div(usd, supply, value)
-            };
-            assert(shares > 0 && shares >= min_shares, 'SLIPPAGE');
-            self.pull(lp, amount);
-            self.pool_add(usd);
-            self.total_shares.write(supply + shares);
-            self.shares.write(lp, self.shares.read(lp) + shares);
-            self.lp_unlock.write(lp, get_block_timestamp() + self.lp_cooldown.read());
-            self.emit(LiquidityAdded { lp, amount, shares });
-            shares
-        }
-
-        fn remove_liquidity(ref self: ContractState, shares: u256, min_amount: u256) -> u256 {
-            self.assert_live();
-            let lp = get_caller_address();
-            assert(shares > 0, 'ZERO_AMOUNT');
-            let held = self.shares.read(lp);
-            assert(shares <= held, 'SHARES');
-            assert(get_block_timestamp() >= self.lp_unlock.read(lp), 'COOLDOWN');
-            let (value, max_side) = self.valuation();
-            let supply = self.total_shares.read();
-            let usd = mul_div(shares, value, supply);
-            let pool = self.pool_amount.read();
-            assert(usd <= pool, 'POOL_CAP');
-            assert(max_side * BPS <= (pool - usd) * self.max_util_bps.read().into(), 'POOL_CAP');
-
-            self.shares.write(lp, held - shares);
-            self.total_shares.write(supply - shares);
-            self.pool_amount.write(pool - usd);
-            let tokens = self.push_usd(lp, usd);
-            assert(tokens >= min_amount, 'SLIPPAGE');
-            self.emit(LiquidityRemoved { lp, amount: tokens, shares });
-            tokens
-        }
-
         fn claim_protocol_fees(ref self: ContractState) -> u256 {
             let usd = self.protocol_fees.read();
             self.protocol_fees.write(0);
@@ -974,9 +1314,7 @@ pub mod QubytPerps {
             self.sides.read((market_id, is_long))
         }
 
-        fn get_position(
-            self: @ContractState, trader: ContractAddress, market_id: u32,
-        ) -> Position {
+        fn get_position(self: @ContractState, trader: ContractAddress, market_id: u32) -> Position {
             self.positions.read((trader, market_id))
         }
 
@@ -988,7 +1326,7 @@ pub mod QubytPerps {
             if p.size == 0 {
                 return Default::default();
             }
-            let price = self.read_price(cfg.pair_id);
+            let price = self.mark_price(market_id, 0);
             let (li, si) = self.funding_after(market_id, price);
             let idx = if p.is_long {
                 li
@@ -1014,7 +1352,7 @@ pub mod QubytPerps {
         }
 
         fn pool_value(self: @ContractState) -> u256 {
-            let (v, _) = self.valuation();
+            let (v, _) = self.valuation(0);
             v
         }
 
@@ -1062,6 +1400,45 @@ pub mod QubytPerps {
             )
         }
 
+        fn order_count(self: @ContractState) -> u64 {
+            self.order_count.read()
+        }
+
+        fn get_order(self: @ContractState, order_id: u64) -> Order {
+            self.orders.read(order_id)
+        }
+
+        fn pending_orders(self: @ContractState, start: u64, limit: u32) -> Array<(u64, Order)> {
+            let mut out = array![];
+            let count = self.order_count.read();
+            let mut id = start;
+            let end = start + limit.into();
+            while id < end && id < count {
+                let o = self.orders.read(id);
+                if o.status == STATUS_PENDING {
+                    out.append((id, o));
+                }
+                id += 1;
+            }
+            out
+        }
+
+        fn order_config(self: @ContractState) -> (u256, u64, u64) {
+            (self.execution_fee.read(), self.cancel_delay.read(), self.max_exec_age.read())
+        }
+
+        fn is_executor(self: @ContractState, who: ContractAddress) -> bool {
+            self.executors.read(who)
+        }
+
+        fn is_market_closed(self: @ContractState, market_id: u32) -> bool {
+            self.market_closed.read(market_id)
+        }
+
+        fn escrowed(self: @ContractState) -> u256 {
+            self.escrowed.read()
+        }
+
         // ---- owner
 
         fn add_market(ref self: ContractState, config: MarketConfig) -> u32 {
@@ -1084,7 +1461,7 @@ pub mod QubytPerps {
             let long = self.sides.read((market_id, true));
             let short = self.sides.read((market_id, false));
             if long.size + short.size > 0 {
-                let price = self.read_price(old.pair_id);
+                let price = self.mark_price(market_id, 0);
                 self.accrue_funding(market_id, price);
             } else {
                 self.last_funding.write(market_id, get_block_timestamp());
@@ -1093,10 +1470,13 @@ pub mod QubytPerps {
             self.emit(MarketSet { market_id, config });
         }
 
-        fn set_oracle(ref self: ContractState, oracle: ContractAddress, max_age: u64, min_sources: u32) {
+        fn set_oracle(
+            ref self: ContractState, oracle: ContractAddress, max_age: u64, min_sources: u32,
+        ) {
             self.ownable.assert_only_owner();
             assert(oracle.is_non_zero(), 'ZERO_ADDR');
             assert(max_age >= 10 && max_age <= 3600, 'MAX_AGE');
+            assert(self.max_exec_age.read() <= max_age, 'MAX_AGE');
             assert(min_sources >= 1, 'SOURCES');
             self.oracle.write(oracle);
             self.max_oracle_age.write(max_age);
@@ -1162,6 +1542,47 @@ pub mod QubytPerps {
             assert(usd >= E18 && usd <= 1000 * E18, 'MIN_COLLATERAL');
             self.min_collateral.write(usd);
             self.emit(ConfigChanged { what: 'min_collateral', value: usd.try_into().unwrap() });
+        }
+
+        fn set_executor(ref self: ContractState, who: ContractAddress, allowed: bool) {
+            self.ownable.assert_only_owner();
+            self.executors.write(who, allowed);
+            self.emit(ConfigChanged { what: 'executor', value: who.into() });
+        }
+
+        fn set_order_config(
+            ref self: ContractState, execution_fee: u256, cancel_delay: u64, max_exec_age: u64,
+        ) {
+            self.ownable.assert_only_owner();
+            // at most 5 tokens of a 6-decimal stablecoin (or the same USD at other decimals)
+            assert(execution_fee * self.collateral_scale.read() <= 5 * E18, 'EXEC_FEE');
+            assert(cancel_delay >= 30 && cancel_delay <= 3600, 'CANCEL_DELAY');
+            assert(max_exec_age >= 5 && max_exec_age <= self.max_oracle_age.read(), 'MAX_AGE');
+            self.execution_fee.write(execution_fee);
+            self.cancel_delay.write(cancel_delay);
+            self.max_exec_age.write(max_exec_age);
+            self.emit(ConfigChanged { what: 'order_config', value: max_exec_age.into() });
+        }
+
+        fn set_markets_closed(ref self: ContractState, markets: Span<(u32, bool)>) {
+            let who = get_caller_address();
+            assert(self.executors.read(who) || who == self.ownable.owner(), 'NOT_EXECUTOR');
+            for item in markets {
+                let (market_id, closed) = *item;
+                let _cfg = self.market(market_id);
+                if self.market_closed.read(market_id) == closed {
+                    continue;
+                }
+                // settle funding up to now at the market's mark price before switching
+                let long = self.sides.read((market_id, true));
+                let short = self.sides.read((market_id, false));
+                if long.size + short.size > 0 {
+                    let (price, _) = self.read_raw(self.markets.read(market_id).pair_id);
+                    self.accrue_funding(market_id, price);
+                }
+                self.market_closed.write(market_id, closed);
+                self.emit(MarketClosed { market_id, closed });
+            }
         }
     }
 }
