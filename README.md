@@ -20,6 +20,12 @@ Each launch is a single transaction: the token is created, its own STRK-paired E
 - **Creator-chosen fee (1–5%):** set at launch and frozen. Fees are split between the creator, holder rewards and buyback & burn.
 - **Graduation:** at ~17.25× the launch price, half of every fee bucket flows back into locked liquidity.
 
+## Qubyt DEX
+
+[`dex/`](dex/) holds Qubyt's own exchange: x·y=k pools with a per-pool fee, the LP locker, and the coin launcher that
+gives every coin launched on [Qubyt DEX](https://dex.qubyt.fun) its own pool. Built with `scarb build` in `dex/`, the
+class hashes match the mainnet classes; addresses and security notes are in [dex/README.md](dex/README.md).
+
 ## Build and test
 
 The toolchain is pinned in `.tool-versions` (Scarb 2.22.0 / Sierra 1.10.0, Starknet Foundry 0.65.0).
