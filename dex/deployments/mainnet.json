@@ -1,0 +1,41 @@
+{
+  "network": "mainnet",
+  "declareTxs": {
+    "QubytPair": "0x5923405c21211829f19f0f31c211eefcec2f09d122d422fa57b1b7988668309",
+    "QubytFactory": "0x42e2f6f02a97b7f7f2aef39b3cc840663225b2754e04490ec1791b522a55dc7",
+    "QubytRouter": "0x2e81bce5ae9a1cda7a0607c1270aa078a2fd2a3d329d7c4a124fe7f3d557d72",
+    "QubytLpLocker": "0x3e51527c6b3fcd8f6425a6ef9414e531bd4237bf8d82ad277f42174d3855cd2"
+  },
+  "classes": {
+    "QubytPair": "0x165d787a2178e9f4a519dd963260199fa7ed9b31addb1de4fcba8ce4b99c75d",
+    "QubytFactory": "0xe7b5d08e5c8de07e322266fdc2ea8e98e3f38814c48aeb880129d0a6e6fec5",
+    "QubytRouter": "0x19bd0cd2e048461097c966475bce98e3a4d0afb4fb3d2c1a03e7feebc683959",
+    "QubytLpLocker": "0x50da75f49bb89724c6d62ee3ec7e381640ac5557e03663bc3d28a22bcc20716"
+  },
+  "deployTx": "0x2f343def16bb970798d9b6242685e07356d7e37e96f34b6c372695060e3077b",
+  "startBlock": 19333733,
+  "version": 3,
+  "factory": "0x67f3070544f1370c169f8b6979e1d08be12870129a460c3a13c4efc5e1439f6",
+  "router": "0x5c136c401d12856001574e364cd3a7e75b96173aeceb670cc37391de5f81690",
+  "locker": "0x3aeda63633d42a1b7b921aad4f0e8b0f866ad9baaa5a36c692cfcd9513415a",
+  "lockerPlanned": "0x3aeda63633d42a1b7b921aad4f0e8b0f866ad9baaa5a36c692cfcd9513415a",
+  "owner": "0x036a389f20e8156d6062f05f5eb4fb883b5459f6aea833aa3c63ded546869204",
+  "feeTo": "0x036a389f20e8156d6062f05f5eb4fb883b5459f6aea833aa3c63ded546869204",
+  "defaultFee": 2500,
+  "strk": "0x04718f5a0fc34cc1af16a1cdee98ffb20c31f5cd61d6ab07201858f4287c938d",
+  "deployedAt": "2026-12-11T10:50:42.594Z",
+  "launcher": {
+    "address": "0x254a3b61e824c8493275cf7d6520a9e6d0e87efb698cb484e33bef0ed3e3264",
+    "classHash": "0x6f81d06613b9ec5ce6e75c992c269adefb6c982775f8b6b78e9fc399d30887f",
+    "poolClassHash": "0x21ad6ccba7943adab14d42850e396961a9ad619cc5efb1693310b598d48dc8b",
+    "tokenClassHash": "0x7690662063bd090b5be69a3b76555b9317d7bd2df9ff44194601cababd891e",
+    "owner": "0x036a389f20e8156d6062f05f5eb4fb883b5459f6aea833aa3c63ded546869204",
+    "feeRouter": "0x705a670b682eb377b39e4a33f7d6641e705c202e09d82f1251502b72ab7388d",
+    "keeper": "0x4ddcce0472c53ae5525785088b251e21590b54e65fb11d881f3803b214e807e",
+    "creationFee": "17000000000000000000",
+    "virtualQuote": "66137993546886000000000",
+    "gradMcap": "1140881000000000000000000",
+    "deployBlock": 19385117,
+    "deployedAt": "2026-12-12T10:46:12.722Z"
+  }
+}
