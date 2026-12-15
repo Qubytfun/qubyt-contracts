@@ -22,8 +22,9 @@ Each launch is a single transaction: the token is created, its own STRK-paired E
 
 ## Qubyt DEX
 
-[`dex/`](dex/) holds Qubyt's own exchange: x·y=k pools with a per-pool fee, the LP locker, and the coin launcher that
-gives every coin launched on [Qubyt DEX](https://dex.qubyt.fun) its own pool. Built with `scarb build` in `dex/`, the
+[`dex/`](dex/) holds Qubyt's own exchange: x·y=k pools with a per-pool fee, the LP locker, the coin launcher that
+gives every coin launched on [Qubyt DEX](https://dex.qubyt.fun) its own pool (coins with a 3.33% max wallet on buys,
+forever), and the peggers that keep new launches starting at ~$4k. Built with `scarb build` in `dex/`, the
 class hashes match the mainnet classes; addresses and security notes are in [dex/README.md](dex/README.md).
 
 ## Build and test
