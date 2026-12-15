@@ -134,11 +134,15 @@ pub mod QubytLaunchPool {
 
     #[abi(embed_v0)]
     impl PoolImpl of IQubytLaunchPool<ContractState> {
-        fn buy(ref self: ContractState, quote_in: u256, min_tokens_out: u256, to: ContractAddress) -> u256 {
+        fn buy(
+            ref self: ContractState, quote_in: u256, min_tokens_out: u256, to: ContractAddress,
+        ) -> u256 {
             self.lock();
             assert(quote_in > 0, 'ZERO_IN');
             let received = self.pull(self.quote.read(), quote_in);
-            let (out, fee) = buy_out(received, self.reserve_quote.read(), self.reserve_token.read(), self.fee.read());
+            let (out, fee) = buy_out(
+                received, self.reserve_quote.read(), self.reserve_token.read(), self.fee.read(),
+            );
             assert(out > 0 && out >= min_tokens_out, 'SLIPPAGE');
             let net = received - fee;
             self.reserve_quote.write(self.reserve_quote.read() + net);
@@ -150,7 +154,9 @@ pub mod QubytLaunchPool {
             out
         }
 
-        fn sell(ref self: ContractState, tokens_in: u256, min_quote_out: u256, to: ContractAddress) -> u256 {
+        fn sell(
+            ref self: ContractState, tokens_in: u256, min_quote_out: u256, to: ContractAddress,
+        ) -> u256 {
             self.lock();
             assert(tokens_in > 0, 'ZERO_IN');
             let received = self.pull(self.token.read(), tokens_in);
@@ -173,7 +179,9 @@ pub mod QubytLaunchPool {
             if quote_in == 0 {
                 return 0;
             }
-            let (out, _) = buy_out(quote_in, self.reserve_quote.read(), self.reserve_token.read(), self.fee.read());
+            let (out, _) = buy_out(
+                quote_in, self.reserve_quote.read(), self.reserve_token.read(), self.fee.read(),
+            );
             out
         }
 
@@ -181,7 +189,9 @@ pub mod QubytLaunchPool {
             if tokens_in == 0 {
                 return 0;
             }
-            let (out, _, _) = sell_out(tokens_in, self.reserve_quote.read(), self.reserve_token.read(), self.fee.read());
+            let (out, _, _) = sell_out(
+                tokens_in, self.reserve_quote.read(), self.reserve_token.read(), self.fee.read(),
+            );
             out
         }
 
@@ -238,7 +248,8 @@ pub mod QubytLaunchPool {
         }
     }
 
-    /// (coins out, fee) for a buy of `quote_in`. Fee rounds up, output rounds down (k never shrinks).
+    /// (coins out, fee) for a buy of `quote_in`. Fee rounds up, output rounds down (k never
+    /// shrinks).
     fn buy_out(quote_in: u256, rq: u256, rt: u256, fee: u32) -> (u256, u256) {
         let f = (quote_in * fee.into() + FEE_DENOMINATOR - 1) / FEE_DENOMINATOR;
         let net = quote_in - f;
@@ -274,7 +285,10 @@ pub mod QubytLaunchPool {
         }
 
         fn pay(ref self: ContractState, token: ContractAddress, to: ContractAddress, amount: u256) {
-            assert(IERC20Dispatcher { contract_address: token }.transfer(to, amount), 'TRANSFER_FAILED');
+            assert(
+                IERC20Dispatcher { contract_address: token }.transfer(to, amount),
+                'TRANSFER_FAILED',
+            );
         }
 
         fn after_trade(
@@ -290,9 +304,24 @@ pub mod QubytLaunchPool {
             self.last_update.write(get_block_timestamp());
             self
                 .emit(
-                    Swap { sender: get_caller_address(), to, is_buy, quote_in, token_in, quote_out, token_out, fee },
+                    Swap {
+                        sender: get_caller_address(),
+                        to,
+                        is_buy,
+                        quote_in,
+                        token_in,
+                        quote_out,
+                        token_out,
+                        fee,
+                    },
                 );
-            self.emit(Sync { reserve_quote: self.reserve_quote.read(), reserve_token: self.reserve_token.read() });
+            self
+                .emit(
+                    Sync {
+                        reserve_quote: self.reserve_quote.read(),
+                        reserve_token: self.reserve_token.read(),
+                    },
+                );
         }
     }
 }

@@ -16,9 +16,14 @@ pub trait IQubytFactory<T> {
     /// Fee (pips) new pools start with.
     fn default_fee(self: @T) -> u32;
     /// Creates the pool with the factory's default fee.
-    fn create_pair(ref self: T, token_a: ContractAddress, token_b: ContractAddress) -> ContractAddress;
-    /// Creates the pool with the creator's chosen fee (pips, within [MIN_FEE, MAX_FEE]: 0.0001% .. 1%).
-    fn create_pair_with_fee(ref self: T, token_a: ContractAddress, token_b: ContractAddress, fee: u32) -> ContractAddress;
+    fn create_pair(
+        ref self: T, token_a: ContractAddress, token_b: ContractAddress,
+    ) -> ContractAddress;
+    /// Creates the pool with the creator's chosen fee (pips, within [MIN_FEE, MAX_FEE]: 0.0001% ..
+    /// 1%).
+    fn create_pair_with_fee(
+        ref self: T, token_a: ContractAddress, token_b: ContractAddress, fee: u32,
+    ) -> ContractAddress;
     /// Owner only.
     fn set_fee_to(ref self: T, fee_to: ContractAddress);
     /// Owner only, within [MIN_FEE, MAX_FEE] (0.0001% .. 1%).
@@ -43,7 +48,8 @@ pub mod QubytFactory {
 
     component!(path: OwnableComponent, storage: ownable, event: OwnableEvent);
     #[abi(embed_v0)]
-    impl OwnableMixinImpl = OwnableComponent::OwnableTwoStepMixinImpl<ContractState>;
+    impl OwnableMixinImpl =
+        OwnableComponent::OwnableTwoStepMixinImpl<ContractState>;
     impl OwnableInternalImpl = OwnableComponent::InternalImpl<ContractState>;
 
     #[storage]
@@ -114,7 +120,9 @@ pub mod QubytFactory {
 
     #[abi(embed_v0)]
     impl FactoryImpl of super::IQubytFactory<ContractState> {
-        fn get_pair(self: @ContractState, token_a: ContractAddress, token_b: ContractAddress) -> ContractAddress {
+        fn get_pair(
+            self: @ContractState, token_a: ContractAddress, token_b: ContractAddress,
+        ) -> ContractAddress {
             self.pairs.read((token_a, token_b))
         }
         fn all_pairs(self: @ContractState, index: u64) -> ContractAddress {
@@ -133,7 +141,9 @@ pub mod QubytFactory {
             self.default_fee.read()
         }
 
-        fn create_pair(ref self: ContractState, token_a: ContractAddress, token_b: ContractAddress) -> ContractAddress {
+        fn create_pair(
+            ref self: ContractState, token_a: ContractAddress, token_b: ContractAddress,
+        ) -> ContractAddress {
             let fee = self.default_fee.read();
             self.deploy_pair(token_a, token_b, fee)
         }
@@ -159,7 +169,9 @@ pub mod QubytFactory {
             self.emit(DefaultFeeSet { fee });
         }
 
-        fn set_pair_fee(ref self: ContractState, token_a: ContractAddress, token_b: ContractAddress, fee: u32) {
+        fn set_pair_fee(
+            ref self: ContractState, token_a: ContractAddress, token_b: ContractAddress, fee: u32,
+        ) {
             self.ownable.assert_only_owner();
             let pair = self.pairs.read((token_a, token_b));
             assert(!pair.is_zero(), 'PAIR_NOT_FOUND');

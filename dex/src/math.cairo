@@ -1,7 +1,8 @@
 //! Pure pricing helpers shared by the pair, the router and the tests.
 //!
-//! Fees are in pips: millionths of the amount in. 500 = 0.05%, 2500 = 0.25%. Each pool has its own fee, set by the
-//! factory owner within [MIN_FEE, MAX_FEE], so every pool can be priced below other DEXes on the same pair.
+//! Fees are in pips: millionths of the amount in. 500 = 0.05%, 2500 = 0.25%. Each pool has its own
+//! fee, set by the factory owner within [MIN_FEE, MAX_FEE], so every pool can be priced below other
+//! DEXes on the same pair.
 
 use starknet::ContractAddress;
 
@@ -13,8 +14,8 @@ pub const MIN_FEE: u32 = 1;
 pub const MAX_FEE: u32 = 10_000;
 /// LP tokens locked forever on a pool's first deposit, so the share price can't be gamed.
 pub const MINIMUM_LIQUIDITY: u256 = 1000;
-/// Reserves are capped at 2^104 - 1 (~2e31: 20 trillion tokens at 18 decimals) so `balance * 1e6` products fit in
-/// a u256.
+/// Reserves are capped at 2^104 - 1 (~2e31: 20 trillion tokens at 18 decimals) so `balance * 1e6`
+/// products fit in a u256.
 pub const MAX_RESERVE: u256 = 0xffffffffffffffffffffffffff;
 /// Where the `MINIMUM_LIQUIDITY` goes (no one holds this key).
 pub const DEAD: felt252 = 0xdead;
@@ -56,8 +57,9 @@ pub fn get_amount_out(amount_in: u256, reserve_in: u256, reserve_out: u256, fee:
     in_with_fee * reserve_out / (reserve_in * FEE_DENOMINATOR + in_with_fee)
 }
 
-/// How much of `amount_in` to swap so the rest plus the swap's output can be added as liquidity at the new price
-/// (the solution of the constant-product + fee equations; Alpha Homora's formula with fee in pips):
+/// How much of `amount_in` to swap so the rest plus the swap's output can be added as liquidity at
+/// the new price (the solution of the constant-product + fee equations; Alpha Homora's formula with
+/// fee in pips):
 ///   s = (sqrt(r^2 (F+g)^2 + 4 a r g F) - r (F+g)) / (2 g),   F = 1e6, g = F - fee.
 pub fn optimal_swap_in(amount_in: u256, reserve_in: u256, fee: u32) -> u256 {
     assert(amount_in > 0, 'INSUFFICIENT_INPUT_AMOUNT');
@@ -75,7 +77,9 @@ pub fn get_amount_in(amount_out: u256, reserve_in: u256, reserve_out: u256, fee:
     assert(amount_out > 0, 'INSUFFICIENT_OUTPUT_AMOUNT');
     assert(reserve_in > 0 && reserve_out > 0, 'INSUFFICIENT_LIQUIDITY');
     assert(amount_out < reserve_out, 'INSUFFICIENT_LIQUIDITY');
-    reserve_in * amount_out * FEE_DENOMINATOR
+    reserve_in
+        * amount_out
+        * FEE_DENOMINATOR
         / ((reserve_out - amount_out) * (FEE_DENOMINATOR - fee.into()))
         + 1
 }

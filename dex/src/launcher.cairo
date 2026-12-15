@@ -3,14 +3,18 @@
 //! One transaction (`launch`), nothing to do afterwards, and like an Ekubo launch the creator
 //! pays only the STRK creation fee (plus an optional dev buy):
 //! 1. the creation fee goes to the fee router;
-//! 2. the coin is deployed (QubytToken, 1B supply, holder rewards paid in the quote);
-//! 3. a QubytLaunchPool is deployed with the creator's fee (1% .. 5%, whole percents) and 100% of the supply. Its
+//! 2. the coin is deployed (QubytCappedToken: 1B supply, 3.33% max wallet forever, holder rewards
+//! paid in the quote);
+//! 3. a QubytLaunchPool is deployed with the creator's fee (1% .. 5%, whole percents) and 100% of
+//! the supply. Its
 //!    quote side starts with a virtual amount equal to the starting market cap (~$4k, same as an
 //!    Ekubo launch), so the price curve is the same as Ekubo's single-sided launch position;
 //! 4. the pool has no withdraw function: liquidity is locked from the launch transaction on;
 //! 5. optional dev buy, any size, as the pool's very first trade (nobody can trade before it: the
 //!    coin's address only exists once this transaction runs).
-//! Anti-snipe is the token's own: max 3.33% per wallet for 10 minutes, creator exempt.
+//! Max wallet is the token's own (QubytCappedToken): no buy may take a wallet above 3.33%, forever;
+//! the creator's dev buy is exempt once, wallet-to-wallet transfers aren't capped, and this
+//! launcher can list exempt receivers (is_cap_exempt; adding one waits 48h).
 //!
 //! Fees are taken in the quote on every trade and set aside in the pool. `collect_fees` (anyone)
 //! takes them and splits them, frozen per launch:
@@ -121,34 +125,52 @@ pub trait IQubytDexLauncher<T> {
     fn config(self: @T) -> DexLauncherConfig;
     fn quote_tokens(self: @T) -> Array<ContractAddress>;
     fn quote_config(self: @T, quote: ContractAddress) -> DexQuoteConfig;
-    fn creator_fees_owed(self: @T, token: ContractAddress, account: ContractAddress) -> (u256, u256);
-    fn claim_creator_fees(ref self: T, token: ContractAddress, account: ContractAddress) -> (u256, u256);
+    fn creator_fees_owed(
+        self: @T, token: ContractAddress, account: ContractAddress,
+    ) -> (u256, u256);
+    fn claim_creator_fees(
+        ref self: T, token: ContractAddress, account: ContractAddress,
+    ) -> (u256, u256);
     /// Creator-side burn bucket (quote), waiting for the keeper to buy the coin and burn it.
     fn burn_bucket(self: @T, token: ContractAddress) -> u256;
     fn total_burned(self: @T, token: ContractAddress) -> u256;
     /// Keeper only: buys the coin with `amount_in` of its burn bucket and burns it.
-    fn buyback_and_burn(ref self: T, token: ContractAddress, amount_in: u256, min_tokens_out: u256) -> u256;
+    fn buyback_and_burn(
+        ref self: T, token: ContractAddress, amount_in: u256, min_tokens_out: u256,
+    ) -> u256;
     // owner
     fn set_creation_fee(ref self: T, fee: u256);
     fn set_protocol_bps(ref self: T, bps: u16);
     fn set_fee_router(ref self: T, fee_router: ContractAddress);
     fn set_keeper(ref self: T, keeper: ContractAddress);
-    fn set_quote(ref self: T, quote: ContractAddress, enabled: bool, virtual_quote: u256, grad_mcap: u256);
+    fn set_quote(
+        ref self: T, quote: ContractAddress, enabled: bool, virtual_quote: u256, grad_mcap: u256,
+    );
     fn set_paused(ref self: T, paused: bool);
     // holder-reward exclusions (48h timelock, like the other launchers)
-    fn propose_reward_exclusion(ref self: T, token: ContractAddress, account: ContractAddress, excluded: bool);
+    fn propose_reward_exclusion(
+        ref self: T, token: ContractAddress, account: ContractAddress, excluded: bool,
+    );
     fn execute_reward_exclusion(ref self: T, token: ContractAddress, account: ContractAddress);
     fn cancel_reward_exclusion(ref self: T, token: ContractAddress, account: ContractAddress);
     fn get_reward_exclusion_proposal(
         self: @T, token: ContractAddress, account: ContractAddress,
     ) -> ExclusionProposal;
     fn is_protected_exclusion(self: @T, token: ContractAddress, account: ContractAddress) -> bool;
+    // max-wallet exemptions for every coin launched here (QubytCappedToken asks is_cap_exempt):
+    // adding one waits EXCLUSION_DELAY (48h) like reward exclusions, removing one is immediate (it
+    // only makes the cap stricter)
+    fn propose_cap_exempt(ref self: T, account: ContractAddress, exempt: bool);
+    fn execute_cap_exempt(ref self: T, account: ContractAddress);
+    fn cancel_cap_exempt(ref self: T, account: ContractAddress);
+    fn get_cap_exempt_proposal(self: @T, account: ContractAddress) -> ExclusionProposal;
 }
 
 /// Qubyt's share of every pool fee (owner can lower it for future launches, never above 50%).
 pub const DEFAULT_PROTOCOL_BPS: u16 = 4000;
 pub const MAX_PROTOCOL_BPS: u16 = 5000;
-/// After graduation this share of every fee is added to the pool's liquidity (from the creator side).
+/// After graduation this share of every fee is added to the pool's liquidity (from the creator
+/// side).
 pub const GRAD_LP_BPS: u16 = 2000;
 /// Pool fee a creator can pick, in pips, same choices as an Ekubo launch: 1%, 2%, 3%, 4% or 5%.
 pub const MIN_LAUNCH_FEE: u32 = 10000;
@@ -179,6 +201,7 @@ pub mod QubytDexLauncher {
         ClassHash, ContractAddress, SyscallResultTrait, get_block_timestamp, get_caller_address,
         get_contract_address, get_tx_info,
     };
+    use crate::capped_token::ICapExempt;
     use crate::launch_pool::{IQubytLaunchPoolDispatcher, IQubytLaunchPoolDispatcherTrait};
     use super::{
         BPS, DEFAULT_PROTOCOL_BPS, DexGradState, DexLaunchInfo, DexLauncherConfig, DexQuoteConfig,
@@ -191,7 +214,8 @@ pub mod QubytDexLauncher {
     component!(path: OwnableComponent, storage: ownable, event: OwnableEvent);
 
     #[abi(embed_v0)]
-    impl OwnableMixinImpl = OwnableComponent::OwnableTwoStepMixinImpl<ContractState>;
+    impl OwnableMixinImpl =
+        OwnableComponent::OwnableTwoStepMixinImpl<ContractState>;
     impl OwnableInternalImpl = OwnableComponent::InternalImpl<ContractState>;
 
     #[storage]
@@ -221,6 +245,10 @@ pub mod QubytDexLauncher {
         burn_bucket: Map<ContractAddress, u256>,
         burned: Map<ContractAddress, u256>,
         grad: Map<ContractAddress, DexGradState>,
+        /// receivers allowed to buy above every coin's max wallet, see
+        /// propose_cap_exempt
+        cap_exempt: Map<ContractAddress, bool>,
+        cap_proposals: Map<ContractAddress, ExclusionProposal>,
     }
 
     #[event]
@@ -243,6 +271,31 @@ pub mod QubytDexLauncher {
         RewardExclusionProposed: RewardExclusionProposed,
         RewardExclusionExecuted: RewardExclusionExecuted,
         RewardExclusionCancelled: RewardExclusionCancelled,
+        CapExemptProposed: CapExemptProposed,
+        CapExemptSet: CapExemptSet,
+        CapExemptCancelled: CapExemptCancelled,
+    }
+
+    #[derive(Drop, starknet::Event)]
+    pub struct CapExemptProposed {
+        #[key]
+        pub account: ContractAddress,
+        pub exempt: bool,
+        pub ready_at: u64,
+        pub expires_at: u64,
+    }
+
+    #[derive(Drop, starknet::Event)]
+    pub struct CapExemptSet {
+        #[key]
+        pub account: ContractAddress,
+        pub exempt: bool,
+    }
+
+    #[derive(Drop, starknet::Event)]
+    pub struct CapExemptCancelled {
+        #[key]
+        pub account: ContractAddress,
     }
 
     #[derive(Drop, starknet::Event)]
@@ -384,6 +437,7 @@ pub mod QubytDexLauncher {
         creation_fee: u256,
         strk_virtual_quote: u256,
         strk_grad_mcap: u256,
+        cap_exempt: Span<ContractAddress>,
     ) {
         assert(pool_class_hash.is_non_zero(), 'ZERO_CLASS_HASH');
         assert(token_class_hash.is_non_zero(), 'ZERO_CLASS_HASH');
@@ -399,6 +453,18 @@ pub mod QubytDexLauncher {
         self.protocol_bps.write(DEFAULT_PROTOCOL_BPS);
         self._set_creation_fee(creation_fee);
         self._set_quote(strk, true, strk_virtual_quote, strk_grad_mcap);
+        // starting max-wallet exemptions, public in the deploy tx; later ones
+        // wait 48h
+        for account in cap_exempt {
+            self._set_cap_exempt(*account, true);
+        }
+    }
+
+    #[abi(embed_v0)]
+    impl CapExemptImpl of ICapExempt<ContractState> {
+        fn is_cap_exempt(self: @ContractState, account: ContractAddress) -> bool {
+            self.cap_exempt.read(account)
+        }
     }
 
     #[abi(embed_v0)]
@@ -453,7 +519,8 @@ pub mod QubytDexLauncher {
                 token_felt,
                 array![
                     token_felt, quote_token.into(), fee.into(), qcfg.virtual_quote.low.into(),
-                    qcfg.virtual_quote.high.into(), TOTAL_SUPPLY.low.into(), TOTAL_SUPPLY.high.into(),
+                    qcfg.virtual_quote.high.into(), TOTAL_SUPPLY.low.into(),
+                    TOTAL_SUPPLY.high.into(),
                 ]
                     .span(),
                 false,
@@ -468,7 +535,9 @@ pub mod QubytDexLauncher {
                 'TRANSFER_FAILED',
             );
 
-            // 4. optional dev buy: first trade, any size, creator is exempt from the wallet cap
+            // 4. optional dev buy: first trade, any size (the token lets the creator's first
+            // receipt in the launch
+            //    block through the max wallet once)
             let pool = IQubytLaunchPoolDispatcher { contract_address: pool_addr };
             let mut dev_buy_tokens: u256 = 0;
             if dev_buy_amount > 0 {
@@ -571,7 +640,10 @@ pub mod QubytDexLauncher {
             if burn > 0 {
                 self.burn_bucket.write(token, self.burn_bucket.read(token) + burn);
             }
-            self.emit(FeesCollected { token, total, protocol, to_liquidity, creator, holders, burn });
+            self
+                .emit(
+                    FeesCollected { token, total, protocol, to_liquidity, creator, holders, burn },
+                );
             self._exit();
             total
         }
@@ -597,7 +669,9 @@ pub mod QubytDexLauncher {
             self.grad.read(token).graduated_at != 0
         }
 
-        fn set_creator(ref self: ContractState, token: ContractAddress, new_creator: ContractAddress) {
+        fn set_creator(
+            ref self: ContractState, token: ContractAddress, new_creator: ContractAddress,
+        ) {
             let mut info = self._info(token);
             assert(get_caller_address() == info.creator, 'ONLY_CREATOR');
             assert(new_creator.is_non_zero(), 'ZERO_CREATOR');
@@ -711,7 +785,8 @@ pub mod QubytDexLauncher {
             assert(amount_in > 0 && amount_in <= have, 'EXCEEDS_BUCKET');
             self.burn_bucket.write(token, have - amount_in);
             assert(
-                IERC20Dispatcher { contract_address: info.quote_token }.approve(info.pool, amount_in),
+                IERC20Dispatcher { contract_address: info.quote_token }
+                    .approve(info.pool, amount_in),
                 'APPROVE_FAILED',
             );
             let out = IQubytLaunchPoolDispatcher { contract_address: info.pool }
@@ -750,7 +825,11 @@ pub mod QubytDexLauncher {
         }
 
         fn set_quote(
-            ref self: ContractState, quote: ContractAddress, enabled: bool, virtual_quote: u256, grad_mcap: u256,
+            ref self: ContractState,
+            quote: ContractAddress,
+            enabled: bool,
+            virtual_quote: u256,
+            grad_mcap: u256,
         ) {
             self.ownable.assert_only_owner();
             self._set_quote(quote, enabled, virtual_quote, grad_mcap);
@@ -763,7 +842,10 @@ pub mod QubytDexLauncher {
         }
 
         fn propose_reward_exclusion(
-            ref self: ContractState, token: ContractAddress, account: ContractAddress, excluded: bool,
+            ref self: ContractState,
+            token: ContractAddress,
+            account: ContractAddress,
+            excluded: bool,
         ) {
             self.ownable.assert_only_owner();
             self._info(token);
@@ -779,7 +861,9 @@ pub mod QubytDexLauncher {
             self.emit(RewardExclusionProposed { token, account, excluded, ready_at, expires_at });
         }
 
-        fn execute_reward_exclusion(ref self: ContractState, token: ContractAddress, account: ContractAddress) {
+        fn execute_reward_exclusion(
+            ref self: ContractState, token: ContractAddress, account: ContractAddress,
+        ) {
             let p = self.exclusion_proposals.read((token, account));
             assert(p.ready_at != 0, 'NO_PROPOSAL');
             let now = get_block_timestamp();
@@ -790,17 +874,25 @@ pub mod QubytDexLauncher {
             }
             self
                 .exclusion_proposals
-                .write((token, account), ExclusionProposal { excluded: false, ready_at: 0, expires_at: 0 });
+                .write(
+                    (token, account),
+                    ExclusionProposal { excluded: false, ready_at: 0, expires_at: 0 },
+                );
             IQubytTokenDispatcher { contract_address: token }.set_excluded(account, p.excluded);
             self.emit(RewardExclusionExecuted { token, account, excluded: p.excluded });
         }
 
-        fn cancel_reward_exclusion(ref self: ContractState, token: ContractAddress, account: ContractAddress) {
+        fn cancel_reward_exclusion(
+            ref self: ContractState, token: ContractAddress, account: ContractAddress,
+        ) {
             self.ownable.assert_only_owner();
             assert(self.exclusion_proposals.read((token, account)).ready_at != 0, 'NO_PROPOSAL');
             self
                 .exclusion_proposals
-                .write((token, account), ExclusionProposal { excluded: false, ready_at: 0, expires_at: 0 });
+                .write(
+                    (token, account),
+                    ExclusionProposal { excluded: false, ready_at: 0, expires_at: 0 },
+                );
             self.emit(RewardExclusionCancelled { token, account });
         }
 
@@ -808,6 +900,54 @@ pub mod QubytDexLauncher {
             self: @ContractState, token: ContractAddress, account: ContractAddress,
         ) -> ExclusionProposal {
             self.exclusion_proposals.read((token, account))
+        }
+
+        fn propose_cap_exempt(ref self: ContractState, account: ContractAddress, exempt: bool) {
+            self.ownable.assert_only_owner();
+            assert(account.is_non_zero(), 'ZERO_ADDRESS');
+            if !exempt {
+                // removing an exemption only makes the cap stricter: no wait
+                self
+                    .cap_proposals
+                    .write(
+                        account, ExclusionProposal { excluded: false, ready_at: 0, expires_at: 0 },
+                    );
+                self._set_cap_exempt(account, false);
+                return;
+            }
+            let ready_at = get_block_timestamp() + EXCLUSION_DELAY;
+            let expires_at = ready_at + EXCLUSION_EXPIRY;
+            self
+                .cap_proposals
+                .write(account, ExclusionProposal { excluded: true, ready_at, expires_at });
+            self.emit(CapExemptProposed { account, exempt, ready_at, expires_at });
+        }
+
+        fn execute_cap_exempt(ref self: ContractState, account: ContractAddress) {
+            let p = self.cap_proposals.read(account);
+            assert(p.ready_at != 0, 'NO_PROPOSAL');
+            let now = get_block_timestamp();
+            assert(now >= p.ready_at, 'TIMELOCK_NOT_PASSED');
+            assert(now <= p.expires_at, 'PROPOSAL_EXPIRED');
+            self
+                .cap_proposals
+                .write(account, ExclusionProposal { excluded: false, ready_at: 0, expires_at: 0 });
+            self._set_cap_exempt(account, p.excluded);
+        }
+
+        fn cancel_cap_exempt(ref self: ContractState, account: ContractAddress) {
+            self.ownable.assert_only_owner();
+            assert(self.cap_proposals.read(account).ready_at != 0, 'NO_PROPOSAL');
+            self
+                .cap_proposals
+                .write(account, ExclusionProposal { excluded: false, ready_at: 0, expires_at: 0 });
+            self.emit(CapExemptCancelled { account });
+        }
+
+        fn get_cap_exempt_proposal(
+            self: @ContractState, account: ContractAddress,
+        ) -> ExclusionProposal {
+            self.cap_proposals.read(account)
         }
 
         /// Accounts that must stay excluded forever: the coin's pool, this launcher, any current or
@@ -852,8 +992,12 @@ pub mod QubytDexLauncher {
             this.serialize(ref calldata); // recipient of the supply
             TOTAL_SUPPLY.serialize(ref calldata);
             let tx_hash = get_tx_info().unbox().transaction_hash;
-            let salt = poseidon_hash_span(array![creator.into(), launch_index.into(), tx_hash].span());
-            let (token_addr, _) = deploy_syscall(self.token_class_hash.read(), salt, calldata.span(), false)
+            let salt = poseidon_hash_span(
+                array![creator.into(), launch_index.into(), tx_hash].span(),
+            );
+            let (token_addr, _) = deploy_syscall(
+                self.token_class_hash.read(), salt, calldata.span(), false,
+            )
                 .unwrap_syscall();
             assert(
                 IERC20Dispatcher { contract_address: token_addr }.balance_of(this) == TOTAL_SUPPLY,
@@ -864,7 +1008,9 @@ pub mod QubytDexLauncher {
 
         /// Sticky graduation check against the pool's reserves: market cap (price * 1B) at/above
         /// grad_mcap across two observations GRAD_CONFIRM seconds apart (no one-block pushes).
-        fn _check_graduation(ref self: ContractState, token: ContractAddress, info: @DexLaunchInfo) -> bool {
+        fn _check_graduation(
+            ref self: ContractState, token: ContractAddress, info: @DexLaunchInfo,
+        ) -> bool {
             let mut gs = self.grad.read(token);
             if gs.graduated_at != 0 {
                 return true;
@@ -890,12 +1036,21 @@ pub mod QubytDexLauncher {
             }
             gs.graduated_at = now;
             self.grad.write(token, gs);
-            self.emit(Graduated { token, graduated_at: now, quote_reserve: r_quote, token_reserve: r_token });
+            self
+                .emit(
+                    Graduated {
+                        token, graduated_at: now, quote_reserve: r_quote, token_reserve: r_token,
+                    },
+                );
             true
         }
 
         fn _set_quote(
-            ref self: ContractState, quote: ContractAddress, enabled: bool, virtual_quote: u256, grad_mcap: u256,
+            ref self: ContractState,
+            quote: ContractAddress,
+            enabled: bool,
+            virtual_quote: u256,
+            grad_mcap: u256,
         ) {
             assert(quote.is_non_zero(), 'ZERO_QUOTE');
             assert(virtual_quote > 0, 'VIRTUAL_QUOTE');
@@ -927,6 +1082,12 @@ pub mod QubytDexLauncher {
             assert(fee <= MAX_CREATION_FEE, 'CREATION_FEE_CAP');
             self.creation_fee.write(fee);
             self.emit(CreationFeeSet { fee });
+        }
+
+        fn _set_cap_exempt(ref self: ContractState, account: ContractAddress, exempt: bool) {
+            assert(account.is_non_zero(), 'ZERO_ADDRESS');
+            self.cap_exempt.write(account, exempt);
+            self.emit(CapExemptSet { account, exempt });
         }
 
         fn _enter(ref self: ContractState) {

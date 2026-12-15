@@ -1,18 +1,20 @@
-//! QubytLpLocker: lock LP tokens (or any ERC-20) until a date, publicly, so traders can see the liquidity can't be
-//! pulled. Qubyt DEX LP tokens keep earning while locked: swap fees stay in the pool and raise what every LP token is
-//! worth, so the owner withdraws more value than they locked.
+//! QubytLpLocker: lock LP tokens (or any ERC-20) until a date, publicly, so traders can see the
+//! liquidity can't be pulled. Qubyt DEX LP tokens keep earning while locked: swap fees stay in the
+//! pool and raise what every LP token is worth, so the owner withdraws more value than they locked.
 //!
 //! - lock: deposit `amount` until `unlock_at`; the caller owns the lock.
 //! - extend: push `unlock_at` later (never earlier). increase: add more tokens to the same lock.
 //! - transfer_lock: hand the lock (and the right to withdraw) to someone else.
 //! - withdraw: after `unlock_at`, take out some or all of it.
-//! - split: move part of a lock into a new lock (same owner, same unlock), e.g. to hand part of it to someone.
-//! - claim_fees: for Qubyt DEX LP, take out only the swap fees the locked LP earned since it was locked (or since
-//!   the last claim), while the original liquidity stays locked. Measured with sqrt(reserve0 * reserve1) per LP
-//!   token, which only grows from fees: the LP tokens paid out are worth exactly the growth, so the remaining
-//!   locked LP is worth what was locked.
-//! No owner, no fees, no admin withdraw: nothing but the lock's own owner can ever move a lock's tokens, and only
-//! after its unlock time (fee claims excepted, as above).
+//! - split: move part of a lock into a new lock (same owner, same unlock), e.g. to hand part of it
+//! to someone.
+//! - claim_fees: for Qubyt DEX LP, take out only the swap fees the locked LP earned since it was
+//! locked (or since
+//!   the last claim), while the original liquidity stays locked. Measured with sqrt(reserve0 *
+//!   reserve1) per LP token, which only grows from fees: the LP tokens paid out are worth exactly
+//!   the growth, so the remaining locked LP is worth what was locked.
+//! No owner, no fees, no admin withdraw: nothing but the lock's own owner can ever move a lock's
+//! tokens, and only after its unlock time (fee claims excepted, as above).
 
 use starknet::ContractAddress;
 
@@ -23,20 +25,25 @@ pub struct Lock {
     pub amount: u256,
     pub locked_at: u64,
     pub unlock_at: u64,
-    /// sqrt(reserve0 * reserve1) * 1e18 / LP supply when the lock last settled fees; 0 for non-Qubyt-pair tokens.
+    /// sqrt(reserve0 * reserve1) * 1e18 / LP supply when the lock last settled fees; 0 for
+    /// non-Qubyt-pair tokens.
     pub value_per_lp: u256,
 }
 
 #[starknet::interface]
 pub trait IQubytLpLocker<T> {
-    /// `qubyt_lp`: true for Qubyt DEX LP tokens (checked; enables claim_fees), false for any other ERC-20.
-    fn lock(ref self: T, token: ContractAddress, amount: u256, unlock_at: u64, qubyt_lp: bool) -> u64;
+    /// `qubyt_lp`: true for Qubyt DEX LP tokens (checked; enables claim_fees), false for any other
+    /// ERC-20.
+    fn lock(
+        ref self: T, token: ContractAddress, amount: u256, unlock_at: u64, qubyt_lp: bool,
+    ) -> u64;
     fn extend(ref self: T, lock_id: u64, unlock_at: u64);
     fn increase(ref self: T, lock_id: u64, amount: u256);
     fn transfer_lock(ref self: T, lock_id: u64, new_owner: ContractAddress);
     fn withdraw(ref self: T, lock_id: u64, amount: u256);
     fn split(ref self: T, lock_id: u64, amount: u256) -> u64;
-    /// Qubyt DEX LP only: pays out the LP tokens that represent fees earned while locked. Returns the LP amount.
+    /// Qubyt DEX LP only: pays out the LP tokens that represent fees earned while locked. Returns
+    /// the LP amount.
     fn claim_fees(ref self: T, lock_id: u64) -> u256;
     /// LP tokens `claim_fees` would pay right now (0 for other tokens).
     fn claimable_fees(self: @T, lock_id: u64) -> u256;
@@ -45,12 +52,14 @@ pub trait IQubytLpLocker<T> {
 
     fn get_lock(self: @T, lock_id: u64) -> Lock;
     fn lock_count(self: @T) -> u64;
-    /// Total of `token` locked right now (all locks, including ones past unlock but not yet withdrawn).
+    /// Total of `token` locked right now (all locks, including ones past unlock but not yet
+    /// withdrawn).
     fn total_locked(self: @T, token: ContractAddress) -> u256;
     /// Every lock ever created for `token` (check `amount` > 0 for live ones).
     fn token_lock_count(self: @T, token: ContractAddress) -> u64;
     fn token_lock_at(self: @T, token: ContractAddress, index: u64) -> u64;
-    /// Every lock `owner` ever held or received (check `owner` on the lock: it may have been transferred on).
+    /// Every lock `owner` ever held or received (check `owner` on the lock: it may have been
+    /// transferred on).
     fn owner_lock_count(self: @T, owner: ContractAddress) -> u64;
     fn owner_lock_at(self: @T, owner: ContractAddress, index: u64) -> u64;
 }
@@ -60,14 +69,13 @@ pub const MAX_LOCK_SECONDS: u64 = 50 * 365 * 86400;
 
 #[starknet::contract]
 pub mod QubytLpLocker {
-    use core::num::traits::Zero;
+    use core::num::traits::{Sqrt, Zero};
     use openzeppelin_interfaces::erc20::{IERC20Dispatcher, IERC20DispatcherTrait};
     use starknet::storage::{
         Map, StorageMapReadAccess, StorageMapWriteAccess, StoragePointerReadAccess,
         StoragePointerWriteAccess,
     };
     use starknet::{ContractAddress, get_block_timestamp, get_caller_address, get_contract_address};
-    use core::num::traits::Sqrt;
     use crate::factory::{IQubytFactoryDispatcher, IQubytFactoryDispatcherTrait};
     use crate::pair::{IQubytPairDispatcher, IQubytPairDispatcherTrait};
     use super::{Lock, MAX_LOCK_SECONDS};
@@ -166,7 +174,13 @@ pub mod QubytLpLocker {
 
     #[abi(embed_v0)]
     impl LockerImpl of super::IQubytLpLocker<ContractState> {
-        fn lock(ref self: ContractState, token: ContractAddress, amount: u256, unlock_at: u64, qubyt_lp: bool) -> u64 {
+        fn lock(
+            ref self: ContractState,
+            token: ContractAddress,
+            amount: u256,
+            unlock_at: u64,
+            qubyt_lp: bool,
+        ) -> u64 {
             self.enter();
             assert(!token.is_zero(), 'ZERO_TOKEN');
             assert(amount > 0, 'ZERO_AMOUNT');
@@ -182,7 +196,17 @@ pub mod QubytLpLocker {
             } else {
                 0
             };
-            let id = self.store_new(Lock { token, owner: caller, amount: received, locked_at: now, unlock_at, value_per_lp });
+            let id = self
+                .store_new(
+                    Lock {
+                        token,
+                        owner: caller,
+                        amount: received,
+                        locked_at: now,
+                        unlock_at,
+                        value_per_lp,
+                    },
+                );
             self.total_locked.write(token, self.total_locked.read(token) + received);
             self.emit(Locked { lock_id: id, token, owner: caller, amount: received, unlock_at });
             self.leave();
@@ -204,10 +228,12 @@ pub mod QubytLpLocker {
             assert(amount > 0, 'ZERO_AMOUNT');
             assert(l.unlock_at > get_block_timestamp(), 'ALREADY_UNLOCKED');
             let received = self.pull(l.token, get_caller_address(), amount);
-            // blend: the added LP enters at today's value, so earlier fees stay claimable and no new ones appear
+            // blend: the added LP enters at today's value, so earlier fees stay claimable and no
+            // new ones appear
             if l.value_per_lp > 0 {
                 let now_v = self.value_per_lp(l.token);
-                l.value_per_lp = (l.amount * l.value_per_lp + received * now_v) / (l.amount + received);
+                l.value_per_lp = (l.amount * l.value_per_lp + received * now_v)
+                    / (l.amount + received);
             }
             l.amount += received;
             self.locks.write(lock_id, l);
@@ -235,7 +261,10 @@ pub mod QubytLpLocker {
             l.amount -= amount;
             self.locks.write(lock_id, l);
             self.total_locked.write(l.token, self.total_locked.read(l.token) - amount);
-            assert(IERC20Dispatcher { contract_address: l.token }.transfer(l.owner, amount), 'TRANSFER_FAILED');
+            assert(
+                IERC20Dispatcher { contract_address: l.token }.transfer(l.owner, amount),
+                'TRANSFER_FAILED',
+            );
             self.emit(Withdrawn { lock_id, to: l.owner, amount, remaining: l.amount });
             self.leave();
         }
@@ -259,7 +288,10 @@ pub mod QubytLpLocker {
             l.value_per_lp = now_v;
             self.locks.write(lock_id, l);
             self.total_locked.write(l.token, self.total_locked.read(l.token) - fee_lp);
-            assert(IERC20Dispatcher { contract_address: l.token }.transfer(l.owner, fee_lp), 'TRANSFER_FAILED');
+            assert(
+                IERC20Dispatcher { contract_address: l.token }.transfer(l.owner, fee_lp),
+                'TRANSFER_FAILED',
+            );
             self.emit(FeesClaimed { lock_id, to: l.owner, lp_amount: fee_lp });
             self.leave();
             fee_lp
@@ -319,7 +351,9 @@ pub mod QubytLpLocker {
         }
 
         /// Pulls `amount` and returns what actually arrived (fee-on-transfer tokens deliver less).
-        fn pull(ref self: ContractState, token: ContractAddress, from: ContractAddress, amount: u256) -> u256 {
+        fn pull(
+            ref self: ContractState, token: ContractAddress, from: ContractAddress, amount: u256,
+        ) -> u256 {
             let t = IERC20Dispatcher { contract_address: token };
             let this = get_contract_address();
             let before = t.balance_of(this);
@@ -340,15 +374,17 @@ pub mod QubytLpLocker {
             id
         }
 
-        /// sqrt(r0 * r1) * 1e18 / supply for a Qubyt DEX LP token, 0 if it isn't one of the factory's pairs. Only
-        /// call it for tokens that have token0/token1 (it reverts on plain ERC-20s).
+        /// sqrt(r0 * r1) * 1e18 / supply for a Qubyt DEX LP token, 0 if it isn't one of the
+        /// factory's pairs. Only call it for tokens that have token0/token1 (it reverts on plain
+        /// ERC-20s).
         fn value_per_lp(self: @ContractState, token: ContractAddress) -> u256 {
             let factory = self.factory.read();
             if factory.is_zero() {
                 return 0;
             }
             let pair = IQubytPairDispatcher { contract_address: token };
-            // a Qubyt pair is one the factory knows under its own tokens (checked before trusting its numbers)
+            // a Qubyt pair is one the factory knows under its own tokens (checked before trusting
+            // its numbers)
             let (t0, t1) = (pair.token0(), pair.token1());
             let known = IQubytFactoryDispatcher { contract_address: factory }.get_pair(t0, t1);
             if known != token {
@@ -373,7 +409,8 @@ pub mod QubytLpLocker {
             if now_v <= then {
                 return (0, now_v);
             }
-            let keep = *l.amount * then / now_v + 1; // round the kept part up: never pay out principal
+            let keep = *l.amount * then / now_v
+                + 1; // round the kept part up: never pay out principal
             if keep >= *l.amount {
                 return (0, now_v);
             }

@@ -127,7 +127,9 @@ pub mod QubytPair {
 
     /// Deployed by the factory, which passes the tokens already sorted and its default fee.
     #[constructor]
-    fn constructor(ref self: ContractState, token0: ContractAddress, token1: ContractAddress, fee: u32) {
+    fn constructor(
+        ref self: ContractState, token0: ContractAddress, token1: ContractAddress, fee: u32,
+    ) {
         check_fee(fee);
         self.erc20.initializer("Qubyt DEX LP", "QDLP");
         self.factory.write(get_caller_address());
@@ -216,7 +218,9 @@ pub mod QubytPair {
             (amount0, amount1)
         }
 
-        fn swap(ref self: ContractState, amount0_out: u256, amount1_out: u256, to: ContractAddress) {
+        fn swap(
+            ref self: ContractState, amount0_out: u256, amount1_out: u256, to: ContractAddress,
+        ) {
             self.lock();
             assert(amount0_out > 0 || amount1_out > 0, 'INSUFFICIENT_OUTPUT_AMOUNT');
             let (r0, r1) = (self.reserve0.read(), self.reserve1.read());
@@ -305,7 +309,10 @@ pub mod QubytPair {
         }
 
         fn pay(ref self: ContractState, token: ContractAddress, to: ContractAddress, amount: u256) {
-            assert(IERC20Dispatcher { contract_address: token }.transfer(to, amount), 'TRANSFER_FAILED');
+            assert(
+                IERC20Dispatcher { contract_address: token }.transfer(to, amount),
+                'TRANSFER_FAILED',
+            );
         }
 
         fn update(ref self: ContractState, b0: u256, b1: u256) {

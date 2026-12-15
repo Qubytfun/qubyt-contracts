@@ -1,9 +1,13 @@
-//! QubytFarm: stake a pool's LP tokens, earn a reward token (Synthetix StakingRewards design, one farm per pool).
+//! QubytFarm: stake a pool's LP tokens, earn a reward token (Synthetix StakingRewards design, one
+//! farm per pool).
 //!
-//! - The owner funds a reward period: `notify_reward_amount` pulls the rewards in and spreads them evenly over
+//! - The owner funds a reward period: `notify_reward_amount` pulls the rewards in and spreads them
+//! evenly over
 //!   `rewards_duration` seconds, shared by stakers in proportion to their stake, every second.
-//! - Stakers can stake, withdraw and claim at any time; staked LP keeps earning its pool's swap fees too.
-//! - The owner can never touch staked LP or rewards already promised; `recover_erc20` refuses both tokens.
+//! - Stakers can stake, withdraw and claim at any time; staked LP keeps earning its pool's swap
+//! fees too.
+//! - The owner can never touch staked LP or rewards already promised; `recover_erc20` refuses both
+//! tokens.
 
 use starknet::ContractAddress;
 
@@ -51,7 +55,8 @@ pub mod QubytFarm {
 
     component!(path: OwnableComponent, storage: ownable, event: OwnableEvent);
     #[abi(embed_v0)]
-    impl OwnableMixinImpl = OwnableComponent::OwnableTwoStepMixinImpl<ContractState>;
+    impl OwnableMixinImpl =
+        OwnableComponent::OwnableTwoStepMixinImpl<ContractState>;
     impl OwnableInternalImpl = OwnableComponent::InternalImpl<ContractState>;
 
     #[storage]
@@ -182,7 +187,10 @@ pub mod QubytFarm {
             assert(reward > 0, 'ZERO_REWARD');
             self.update_reward(Zero::zero());
             let rt = IERC20Dispatcher { contract_address: self.rewards_token.read() };
-            assert(rt.transfer_from(get_caller_address(), get_contract_address(), reward), 'TRANSFER_FROM_FAILED');
+            assert(
+                rt.transfer_from(get_caller_address(), get_contract_address(), reward),
+                'TRANSFER_FROM_FAILED',
+            );
             let now = get_block_timestamp();
             let duration = self.rewards_duration.read();
             let finish = self.period_finish.read();
@@ -194,7 +202,9 @@ pub mod QubytFarm {
             };
             assert(rate > 0, 'REWARD_TOO_SMALL');
             // everything promised must be in the contract
-            assert(rate * duration.into() <= rt.balance_of(get_contract_address()), 'REWARD_TOO_HIGH');
+            assert(
+                rate * duration.into() <= rt.balance_of(get_contract_address()), 'REWARD_TOO_HIGH',
+            );
             self.reward_rate.write(rate);
             self.last_update_time.write(now);
             self.period_finish.write(now + duration);
@@ -212,8 +222,14 @@ pub mod QubytFarm {
 
         fn recover_erc20(ref self: ContractState, token: ContractAddress, amount: u256) {
             self.ownable.assert_only_owner();
-            assert(token != self.staking_token.read() && token != self.rewards_token.read(), 'PROTECTED_TOKEN');
-            assert(IERC20Dispatcher { contract_address: token }.transfer(self.ownable.owner(), amount), 'TRANSFER_FAILED');
+            assert(
+                token != self.staking_token.read() && token != self.rewards_token.read(),
+                'PROTECTED_TOKEN',
+            );
+            assert(
+                IERC20Dispatcher { contract_address: token }.transfer(self.ownable.owner(), amount),
+                'TRANSFER_FAILED',
+            );
             self.emit(Recovered { token, amount });
         }
 
@@ -275,7 +291,9 @@ pub mod QubytFarm {
         }
 
         fn earned_of(self: @ContractState, account: ContractAddress) -> u256 {
-            self.balances.read(account) * (self.rpt() - self.user_reward_per_token_paid.read(account)) / E18
+            self.balances.read(account)
+                * (self.rpt() - self.user_reward_per_token_paid.read(account))
+                / E18
                 + self.rewards.read(account)
         }
 
@@ -296,7 +314,11 @@ pub mod QubytFarm {
             assert(amount <= bal, 'MORE_THAN_STAKED');
             self.balances.write(user, bal - amount);
             self.total_staked.write(self.total_staked.read() - amount);
-            assert(IERC20Dispatcher { contract_address: self.staking_token.read() }.transfer(user, amount), 'TRANSFER_FAILED');
+            assert(
+                IERC20Dispatcher { contract_address: self.staking_token.read() }
+                    .transfer(user, amount),
+                'TRANSFER_FAILED',
+            );
             self.emit(Withdrawn { user, amount });
         }
 
@@ -305,7 +327,11 @@ pub mod QubytFarm {
             let reward = self.rewards.read(user);
             if reward > 0 {
                 self.rewards.write(user, 0);
-                assert(IERC20Dispatcher { contract_address: self.rewards_token.read() }.transfer(user, reward), 'TRANSFER_FAILED');
+                assert(
+                    IERC20Dispatcher { contract_address: self.rewards_token.read() }
+                        .transfer(user, reward),
+                    'TRANSFER_FAILED',
+                );
                 self.emit(RewardPaid { user, reward });
             }
         }
