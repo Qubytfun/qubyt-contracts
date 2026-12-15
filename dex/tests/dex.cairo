@@ -1,6 +1,7 @@
 use core::num::traits::Sqrt;
 use openzeppelin_interfaces::erc20::{
-    IERC20Dispatcher, IERC20DispatcherTrait, IERC20MetadataDispatcher, IERC20MetadataDispatcherTrait,
+    IERC20Dispatcher, IERC20DispatcherTrait, IERC20MetadataDispatcher,
+    IERC20MetadataDispatcherTrait,
 };
 use qubyt_dex::factory::{IQubytFactoryDispatcher, IQubytFactoryDispatcherTrait};
 use qubyt_dex::math::{DEAD, MAX_FEE, MINIMUM_LIQUIDITY, get_amount_in, get_amount_out, sort_tokens};
@@ -67,7 +68,11 @@ fn setup() -> Env {
         .contract_class()
         .deploy(@array![owner().into(), pair_class.into(), 0, FEE.into()])
         .unwrap();
-    let (router, _) = declare("QubytRouter").unwrap().contract_class().deploy(@array![factory.into()]).unwrap();
+    let (router, _) = declare("QubytRouter")
+        .unwrap()
+        .contract_class()
+        .deploy(@array![factory.into()])
+        .unwrap();
     let env = Env {
         factory: IQubytFactoryDispatcher { contract_address: factory },
         router: IQubytRouterDispatcher { contract_address: router },
@@ -266,7 +271,9 @@ fn swap_exact_out() {
     let need = get_amount_in(20 * E18, 1000 * E18, 2000 * E18, FEE);
     let a0 = bal(env.a, alice());
     cheat_caller_address(env.router.contract_address, alice(), CheatSpan::TargetCalls(1));
-    let amounts = env.router.swap_tokens_for_exact_tokens(20 * E18, need, array![env.a, env.b].span(), bob(), DL);
+    let amounts = env
+        .router
+        .swap_tokens_for_exact_tokens(20 * E18, need, array![env.a, env.b].span(), bob(), DL);
     assert(*amounts.at(0) == need, 'in');
     assert(a0 - bal(env.a, alice()) == need, 'paid');
     assert(bal(env.b, bob()) == 20 * E18, 'exact out');
@@ -278,7 +285,9 @@ fn swap_exact_out_max_enforced() {
     let env = setup();
     add(env, env.a, env.b, 1000 * E18, 2000 * E18);
     cheat_caller_address(env.router.contract_address, alice(), CheatSpan::TargetCalls(1));
-    env.router.swap_tokens_for_exact_tokens(20 * E18, 10 * E18, array![env.a, env.b].span(), bob(), DL);
+    env
+        .router
+        .swap_tokens_for_exact_tokens(20 * E18, 10 * E18, array![env.a, env.b].span(), bob(), DL);
 }
 
 #[test]
@@ -433,7 +442,10 @@ fn protocol_fee_is_one_sixth() {
     let supply = lp.total_supply();
     let treasury_value = fee_lp * root_k / supply;
     let growth = root_k - 1001 * E18; // pool started at sqrt(k) = 1000, then +1 deposit
-    assert(treasury_value * 6 > growth * 95 / 100 && treasury_value * 6 < growth * 105 / 100, 'one sixth');
+    assert(
+        treasury_value * 6 > growth * 95 / 100 && treasury_value * 6 < growth * 105 / 100,
+        'one sixth',
+    );
 }
 
 #[test]
@@ -444,7 +456,10 @@ fn protocol_fee_off_by_default() {
     assert(p.k_last() == 0, 'no k_last');
     swap_in(env, 100 * E18, 0, array![env.a, env.b]);
     add(env, env.a, env.b, E18, E18);
-    assert(IERC20Dispatcher { contract_address: p.contract_address }.balance_of(treasury()) == 0, 'no fee');
+    assert(
+        IERC20Dispatcher { contract_address: p.contract_address }.balance_of(treasury()) == 0,
+        'no fee',
+    );
 }
 
 // ---------- test token ----------
@@ -598,9 +613,13 @@ fn zap_in_with_one_token() {
     assert(spent <= 100 * E18 && spent > 100 * E18 - E18 / 1000, 'spent ~all A');
     let b_back = bal(env.b, alice()) - b0;
     assert(b_back < E18 / 1000, 'only dust back');
-    assert(bal(env.a, env.router.contract_address) == 0 && bal(env.b, env.router.contract_address) == 0, 'router empty');
-    // my share holds the ~51.2 A that wasn't swapped plus the matching B: worth 2x that in A at the new pool price
-    // (A got cheaper after the zap's own swap of ~48.8 A, so slightly above 100 A)
+    assert(
+        bal(env.a, env.router.contract_address) == 0
+            && bal(env.b, env.router.contract_address) == 0,
+        'router empty',
+    );
+    // my share holds the ~51.2 A that wasn't swapped plus the matching B: worth 2x that in A at the
+    // new pool price (A got cheaper after the zap's own swap of ~48.8 A, so slightly above 100 A)
     let supply = lp.total_supply();
     let (ra, _) = env.router.get_reserves(env.a, env.b);
     let my_a = minted * ra / supply; // A side of my share
@@ -623,5 +642,9 @@ fn zap_in_other_direction() {
     cheat_caller_address(env.router.contract_address, alice(), CheatSpan::TargetCalls(1));
     let minted = env.router.zap_in(env.b, env.a, 50 * E18, 0, 0, alice(), DL);
     assert(minted > 0, 'minted');
-    assert(bal(env.a, env.router.contract_address) == 0 && bal(env.b, env.router.contract_address) == 0, 'router empty');
+    assert(
+        bal(env.a, env.router.contract_address) == 0
+            && bal(env.b, env.router.contract_address) == 0,
+        'router empty',
+    );
 }

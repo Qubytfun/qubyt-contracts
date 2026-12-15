@@ -1,5 +1,11 @@
-use openzeppelin_interfaces::erc20::{IERC20Dispatcher, IERC20DispatcherTrait};
+use openzeppelin_interfaces::erc20::{
+    IERC20Dispatcher, IERC20DispatcherTrait, IERC20SafeDispatcher, IERC20SafeDispatcherTrait,
+};
 use qubyt::interfaces::{IQubytTokenDispatcher, IQubytTokenDispatcherTrait};
+use qubyt_dex::capped_token::{
+    ICapExemptDispatcher, ICapExemptDispatcherTrait, ICappedTokenDispatcher,
+    ICappedTokenDispatcherTrait,
+};
 use qubyt_dex::launch_pool::{
     IQubytLaunchPoolDispatcher, IQubytLaunchPoolDispatcherTrait, IQubytLaunchPoolSafeDispatcher,
     IQubytLaunchPoolSafeDispatcherTrait,
@@ -10,7 +16,7 @@ use qubyt_dex::launcher::{
 };
 use snforge_std::{
     CheatSpan, ContractClassTrait, DeclareResultTrait, cheat_caller_address, declare,
-    start_cheat_block_timestamp_global,
+    start_cheat_block_number_global, start_cheat_block_timestamp_global,
 };
 use starknet::ContractAddress;
 
@@ -43,6 +49,14 @@ fn fee_router() -> ContractAddress {
 }
 fn keeper() -> ContractAddress {
     addr('keeper')
+}
+/// max-wallet exempt from the launcher's constructor list (stand-ins for an aggregator router and a
+/// locker)
+fn router() -> ContractAddress {
+    addr('router')
+}
+fn locker() -> ContractAddress {
+    addr('locker')
 }
 
 #[derive(Drop, Copy)]
@@ -85,7 +99,7 @@ fn setup() -> Env {
     (1000 * E18).serialize(ref c);
     let (strk, _) = declare("QubytTestToken").unwrap().contract_class().deploy(@c).unwrap();
     let pool_class = *declare("QubytLaunchPool").unwrap().contract_class().class_hash;
-    let token_class = *declare("QubytToken").unwrap().contract_class().class_hash;
+    let token_class = *declare("QubytCappedToken").unwrap().contract_class().class_hash;
     let mut lc = array![
         owner().into(), pool_class.into(), token_class.into(), strk.into(), fee_router().into(),
         keeper().into(),
@@ -93,9 +107,13 @@ fn setup() -> Env {
     CREATION_FEE.serialize(ref lc);
     START.serialize(ref lc);
     GRAD.serialize(ref lc);
+    // starting max-wallet exemptions (a locker / router stand-in)
+    array![router(), locker()].span().serialize(ref lc);
     let (launcher, _) = declare("QubytDexLauncher").unwrap().contract_class().deploy(@lc).unwrap();
     send(strk, alice(), creator(), 100_000 * E18);
     send(strk, alice(), bob(), 100_000 * E18);
+    send(strk, alice(), router(), 100_000 * E18);
+    send(strk, alice(), locker(), 100_000 * E18);
     approve(strk, creator(), launcher, 1_000_000 * E18);
     Env {
         strk,
@@ -107,7 +125,10 @@ fn setup() -> Env {
 /// creator 50%, holders 30%, burn 20%
 fn launch(e: @Env, dev_buy: u256) -> ContractAddress {
     as_((*e.l).contract_address, creator());
-    (*e.l).launch("Coin", "COIN", "ipfs://x", *e.strk, FEE, 5000, 3000, 2000, dev_buy, 0, CREATION_FEE)
+    (*e.l)
+        .launch(
+            "Coin", "COIN", "ipfs://x", *e.strk, FEE, 5000, 3000, 2000, dev_buy, 0, CREATION_FEE,
+        )
 }
 
 fn pool_of(e: @Env, token: ContractAddress) -> IQubytLaunchPoolDispatcher {
@@ -145,7 +166,9 @@ fn launch_costs_only_the_creation_fee() {
     assert(bal(token, info.pool) == SUPPLY, 'coins in pool');
     assert(pool.real_quote() == 0, 'no real quote');
     assert(bal(token, e.l.contract_address) == 0, 'launcher holds coins');
-    assert(IQubytTokenDispatcher { contract_address: token }.is_excluded(info.pool), 'pool excluded');
+    assert(
+        IQubytTokenDispatcher { contract_address: token }.is_excluded(info.pool), 'pool excluded',
+    );
     assert(e.l.launch_count() == 1 && e.l.launch_at(0) == token, 'index');
 }
 
@@ -193,27 +216,111 @@ fn five_percent_fee_launch() {
 fn dev_buy_slippage_guard() {
     let e = setup();
     as_(e.l.contract_address, creator());
-    let r = e.ls.launch("Coin", "COIN", "", e.strk, FEE, 10000, 0, 0, 100 * E18, SUPPLY, CREATION_FEE);
+    let r = e
+        .ls
+        .launch("Coin", "COIN", "", e.strk, FEE, 10000, 0, 0, 100 * E18, SUPPLY, CREATION_FEE);
     assert(r.is_err(), 'no slippage guard');
 }
 
 #[test]
 #[feature("safe_dispatcher")]
-fn anti_snipe_caps_others_for_ten_minutes() {
+fn max_wallet_holds_forever() {
     let e = setup();
     let token = launch(@e, 0);
     let pool = pool_of(@e, token);
-    // 400 STRK buys ~9% of the supply: blocked in the first 10 minutes
+    let safe = IQubytLaunchPoolSafeDispatcher { contract_address: pool.contract_address };
+    let cap = SUPPLY * 333 / 10000;
+    assert(ICappedTokenDispatcher { contract_address: token }.max_wallet() == cap, 'cap view');
+    // 400 STRK buys ~9% of the supply: blocked at launch ...
     approve(e.strk, bob(), pool.contract_address, 400 * E18);
     as_(pool.contract_address, bob());
-    let safe = IQubytLaunchPoolSafeDispatcher { contract_address: pool.contract_address };
     assert(safe.buy(400 * E18, 0, bob()).is_err(), 'sniper got through');
-    // small buys are fine
+    // ... and still blocked a year later
+    start_cheat_block_timestamp_global(T0 + 365 * 86400);
+    approve(e.strk, bob(), pool.contract_address, 400 * E18);
+    as_(pool.contract_address, bob());
+    assert(safe.buy(400 * E18, 0, bob()).is_err(), 'cap expired');
+    // small buys are fine, up to the cap
     buy(@e, bob(), token, 40 * E18);
-    // after the window anyone can buy any amount
-    start_cheat_block_timestamp_global(T0 + 600);
-    buy(@e, bob(), token, 400 * E18);
-    assert(bal(token, bob()) > SUPPLY / 20, 'big buy after window');
+    let held = bal(token, bob());
+    assert(held > 0 && held <= cap, 'small buy');
+    // a second buy that would pass the cap: blocked
+    approve(e.strk, bob(), pool.contract_address, 100 * E18);
+    as_(pool.contract_address, bob());
+    assert(safe.buy(100 * E18, 0, bob()).is_err(), 'second buy over cap');
+    // exempt receivers (constructor list) can buy more
+    buy(@e, router(), token, 400 * E18);
+    assert(bal(token, router()) > cap, 'exempt receiver');
+    // wallet-to-wallet transfers are never capped (lock vaults, CEX deposits, multisigs)
+    send(token, router(), bob(), cap);
+    assert(bal(token, bob()) > cap, 'transfer capped');
+    // ... but a wallet above the cap can't BUY more
+    approve(e.strk, bob(), pool.contract_address, E18);
+    as_(pool.contract_address, bob());
+    assert(safe.buy(E18, 0, bob()).is_err(), 'buy above cap');
+    // and can always sell and send
+    sell(@e, bob(), token, cap / 4);
+    send(token, bob(), alice(), cap / 2);
+}
+
+/// The creator's dev buy may exceed the cap (once, in the launch tx); after that the creator is
+/// capped too.
+#[test]
+#[feature("safe_dispatcher")]
+fn dev_buy_exempt_once_then_creator_capped() {
+    let e = setup();
+    let token = launch(@e, 400 * E18);
+    let cap = SUPPLY * 333 / 10000;
+    let dev = bal(token, creator());
+    assert(dev > cap, 'dev buy over cap');
+    assert(ICappedTokenDispatcher { contract_address: token }.dev_buy_done(), 'dev buy flag');
+    let pool = pool_of(@e, token);
+    let safe = IQubytLaunchPoolSafeDispatcher { contract_address: pool.contract_address };
+    // same block, a second receipt: capped
+    approve(e.strk, creator(), pool.contract_address, E18);
+    as_(pool.contract_address, creator());
+    assert(safe.buy(E18, 0, creator()).is_err(), 'second creator buy');
+    // the creator can always sell, and move tokens wallet to wallet (into a lock vault and back out)
+    sell(@e, creator(), token, dev / 4);
+    send(token, creator(), bob(), dev / 2);
+    send(token, bob(), creator(), dev / 2);
+    assert(bal(token, bob()) == 0, 'round trip');
+    // a launch with no dev buy: the creator is capped like anyone
+    start_cheat_block_number_global(1000);
+    let t2 = launch(@e, 0);
+    start_cheat_block_number_global(1001);
+    let p2 = pool_of(@e, t2);
+    approve(e.strk, creator(), p2.contract_address, 400 * E18);
+    as_(p2.contract_address, creator());
+    let s2 = IQubytLaunchPoolSafeDispatcher { contract_address: p2.contract_address };
+    assert(s2.buy(400 * E18, 0, creator()).is_err(), 'creator later over cap');
+}
+
+/// Adding a max-wallet exemption waits 48h; removing one is immediate.
+#[test]
+#[feature("safe_dispatcher")]
+fn cap_exemptions_are_timelocked() {
+    let e = setup();
+    let ce = ICapExemptDispatcher { contract_address: e.l.contract_address };
+    assert(ce.is_cap_exempt(router()) && ce.is_cap_exempt(locker()), 'constructor list');
+    assert(!ce.is_cap_exempt(bob()), 'bob');
+    as_(e.ls.contract_address, bob());
+    assert(e.ls.propose_cap_exempt(bob(), true).is_err(), 'stranger proposed');
+    as_(e.l.contract_address, owner());
+    e.l.propose_cap_exempt(bob(), true);
+    assert(e.ls.execute_cap_exempt(bob()).is_err(), 'no wait');
+    start_cheat_block_timestamp_global(T0 + 2 * 86400);
+    e.l.execute_cap_exempt(bob());
+    assert(ce.is_cap_exempt(bob()), 'exempt after 48h');
+    // removal: immediate
+    as_(e.l.contract_address, owner());
+    e.l.propose_cap_exempt(router(), false);
+    assert(!ce.is_cap_exempt(router()), 'removed');
+    // expired proposals can't run
+    as_(e.l.contract_address, owner());
+    e.l.propose_cap_exempt(alice(), true);
+    start_cheat_block_timestamp_global(T0 + 12 * 86400);
+    assert(e.ls.execute_cap_exempt(alice()).is_err(), 'expired');
 }
 
 /// Sellers can only ever take out real quote that buyers put in.
@@ -224,11 +331,12 @@ fn pool_stays_solvent_and_has_no_withdraw() {
     let token = launch(@e, 0);
     start_cheat_block_timestamp_global(T0 + 600);
     let pool = pool_of(@e, token);
-    let a = buy(@e, alice(), token, 3000 * E18);
-    let b = buy(@e, bob(), token, 2000 * E18);
+    // big volume goes through max-wallet exempt accounts (router / locker stand-ins)
+    let a = buy(@e, router(), token, 3000 * E18);
+    let b = buy(@e, locker(), token, 2000 * E18);
     // everyone sells everything back
-    sell(@e, alice(), token, a);
-    sell(@e, bob(), token, b);
+    sell(@e, router(), token, a);
+    sell(@e, locker(), token, b);
     let (rq, rt, _) = pool.get_reserves();
     assert(rq >= START, 'below virtual');
     assert(rt == SUPPLY, 'coins back');
@@ -249,17 +357,30 @@ fn launch_rejects_bad_params() {
     let e = setup();
     let ls = e.ls;
     as_(ls.contract_address, creator());
-    assert(ls.launch("C", "C", "", e.strk, 9999, 10000, 0, 0, 0, 0, CREATION_FEE).is_err(), 'fee low');
+    assert(
+        ls.launch("C", "C", "", e.strk, 9999, 10000, 0, 0, 0, 0, CREATION_FEE).is_err(), 'fee low',
+    );
     as_(ls.contract_address, creator());
-    assert(ls.launch("C", "C", "", e.strk, 60000, 10000, 0, 0, 0, 0, CREATION_FEE).is_err(), 'fee high');
+    assert(
+        ls.launch("C", "C", "", e.strk, 60000, 10000, 0, 0, 0, 0, CREATION_FEE).is_err(),
+        'fee high',
+    );
     as_(ls.contract_address, creator());
-    assert(ls.launch("C", "C", "", e.strk, 15000, 10000, 0, 0, 0, 0, CREATION_FEE).is_err(), 'fee whole %');
+    assert(
+        ls.launch("C", "C", "", e.strk, 15000, 10000, 0, 0, 0, 0, CREATION_FEE).is_err(),
+        'fee whole %',
+    );
     as_(ls.contract_address, creator());
     assert(ls.launch("C", "C", "", e.strk, FEE, 5000, 0, 0, 0, 0, CREATION_FEE).is_err(), 'split');
     as_(ls.contract_address, creator());
-    assert(ls.launch("C", "C", "", addr('nope'), FEE, 10000, 0, 0, 0, 0, CREATION_FEE).is_err(), 'quote');
+    assert(
+        ls.launch("C", "C", "", addr('nope'), FEE, 10000, 0, 0, 0, 0, CREATION_FEE).is_err(),
+        'quote',
+    );
     as_(ls.contract_address, creator());
-    assert(ls.launch("C", "C", "", e.strk, FEE, 10000, 0, 0, 0, 0, 0).is_err(), 'creation fee bound');
+    assert(
+        ls.launch("C", "C", "", e.strk, FEE, 10000, 0, 0, 0, 0, 0).is_err(), 'creation fee bound',
+    );
     as_(ls.contract_address, creator());
     assert(ls.set_protocol_bps(0).is_err(), 'admin');
     as_(ls.contract_address, owner());
@@ -269,7 +390,9 @@ fn launch_rejects_bad_params() {
     as_(ls.contract_address, owner());
     ls.set_paused(true).unwrap();
     as_(ls.contract_address, creator());
-    assert(ls.launch("C", "C", "", e.strk, FEE, 10000, 0, 0, 0, 0, CREATION_FEE).is_err(), 'paused');
+    assert(
+        ls.launch("C", "C", "", e.strk, FEE, 10000, 0, 0, 0, 0, CREATION_FEE).is_err(), 'paused',
+    );
 }
 
 /// Before graduation: 40% Qubyt, 60% creator side (creator 50 / holders 30 / burn 20 of it).
@@ -278,8 +401,8 @@ fn collect_fees_40_us_60_creator_side() {
     let e = setup();
     let token = launch(@e, 0);
     start_cheat_block_timestamp_global(T0 + 600);
-    let got = buy(@e, bob(), token, 3000 * E18);
-    sell(@e, bob(), token, got / 2);
+    let got = buy(@e, router(), token, 3000 * E18); // ~40% of the supply: exempt account
+    sell(@e, router(), token, got / 2);
     let pool = pool_of(@e, token);
     let pending = e.l.pending_fees(token);
     assert(pending > 0 && pending == pool.fees_accrued(), 'pending');
@@ -310,13 +433,13 @@ fn graduation_adds_20_percent_to_liquidity() {
     let token = launch(@e, 0);
     start_cheat_block_timestamp_global(T0 + 600);
     // market cap 69k from a 4k start: price x17.25 => quote reserve x ~4.15
-    let got = buy(@e, alice(), token, 13000 * E18);
+    let got = buy(@e, router(), token, 13000 * E18); // exempt account
     assert(!e.l.poke_graduation(token), 'graduated at once');
     start_cheat_block_timestamp_global(T0 + 1199);
     assert(!e.l.poke_graduation(token), 'too early');
     start_cheat_block_timestamp_global(T0 + 1200);
     assert(e.l.poke_graduation(token), 'not graduated');
-    sell(@e, alice(), token, got / 3);
+    sell(@e, router(), token, got / 3);
     let pool = pool_of(@e, token);
     let real_before = pool.real_quote();
     let router_before = bal(e.strk, fee_router());
@@ -329,7 +452,7 @@ fn graduation_adds_20_percent_to_liquidity() {
     let side = total - total * 4000 / 10000 - to_liq;
     assert(owed == side * 5000 / 10000, 'creator side 40%');
     // graduation is sticky
-    sell(@e, alice(), token, bal(token, alice()));
+    sell(@e, router(), token, bal(token, router()));
     assert(e.l.is_graduated(token), 'lost graduation');
 }
 
@@ -339,8 +462,8 @@ fn keeper_burns_the_burn_bucket() {
     let e = setup();
     let token = launch(@e, 0);
     start_cheat_block_timestamp_global(T0 + 600);
-    let got = buy(@e, bob(), token, 3000 * E18);
-    sell(@e, bob(), token, got / 2);
+    let got = buy(@e, router(), token, 3000 * E18); // ~40% of the supply: exempt account
+    sell(@e, router(), token, got / 2);
     e.l.collect_fees(token);
     let bb = e.l.burn_bucket(token);
     assert(bb > 0, 'bucket');

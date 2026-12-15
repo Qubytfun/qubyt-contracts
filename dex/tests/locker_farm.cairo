@@ -67,28 +67,53 @@ struct Dex {
 fn dex() -> Dex {
     start_cheat_block_timestamp_global(T0);
     let pair_class = *declare("QubytPair").unwrap().contract_class().class_hash;
-    let (factory, _) = declare("QubytFactory").unwrap().contract_class().deploy(@array![owner().into(), pair_class.into(), 0, 2500]).unwrap();
-    let (router, _) = declare("QubytRouter").unwrap().contract_class().deploy(@array![factory.into()]).unwrap();
+    let (factory, _) = declare("QubytFactory")
+        .unwrap()
+        .contract_class()
+        .deploy(@array![owner().into(), pair_class.into(), 0, 2500])
+        .unwrap();
+    let (router, _) = declare("QubytRouter")
+        .unwrap()
+        .contract_class()
+        .deploy(@array![factory.into()])
+        .unwrap();
     let a = token("AAA", alice());
     let b = token("BBB", alice());
     approve(a, alice(), router, 1_000_000_000 * E18);
     approve(b, alice(), router, 1_000_000_000 * E18);
-    Dex { factory: IQubytFactoryDispatcher { contract_address: factory }, router: IQubytRouterDispatcher { contract_address: router }, a, b }
+    Dex {
+        factory: IQubytFactoryDispatcher { contract_address: factory },
+        router: IQubytRouterDispatcher { contract_address: router },
+        a,
+        b,
+    }
 }
 
 /// alice adds liquidity; returns (pair, alice's LP)
 fn pool(d: Dex) -> (ContractAddress, u256) {
     cheat_caller_address(d.router.contract_address, alice(), CheatSpan::TargetCalls(1));
-    let (_, _, liq) = d.router.add_liquidity(d.a, d.b, 1000 * E18, 1000 * E18, 0, 0, alice(), T0 + 600);
+    let (_, _, liq) = d
+        .router
+        .add_liquidity(d.a, d.b, 1000 * E18, 1000 * E18, 0, 0, alice(), T0 + 600);
     (d.factory.get_pair(d.a, d.b), liq)
 }
 
 fn locker_for(factory: ContractAddress) -> IQubytLpLockerDispatcher {
-    let (l, _) = declare("QubytLpLocker").unwrap().contract_class().deploy(@array![factory.into()]).unwrap();
+    let (l, _) = declare("QubytLpLocker")
+        .unwrap()
+        .contract_class()
+        .deploy(@array![factory.into()])
+        .unwrap();
     IQubytLpLockerDispatcher { contract_address: l }
 }
 
-fn lock_lp(l: IQubytLpLockerDispatcher, lp: ContractAddress, who: ContractAddress, amount: u256, until: u64) -> u64 {
+fn lock_lp(
+    l: IQubytLpLockerDispatcher,
+    lp: ContractAddress,
+    who: ContractAddress,
+    amount: u256,
+    until: u64,
+) -> u64 {
     approve(lp, who, l.contract_address, amount);
     cheat_caller_address(l.contract_address, who, CheatSpan::TargetCalls(1));
     l.lock(lp, amount, until, true)
@@ -131,7 +156,10 @@ fn lock_and_withdraw_after_unlock() {
     let id = lock_lp(l, lp, alice(), liq, T0 + 30 * DAY);
     assert(id == 0 && l.lock_count() == 1, 'id');
     let lk = l.get_lock(id);
-    assert(lk.owner == alice() && lk.amount == liq && lk.unlock_at == T0 + 30 * DAY && lk.token == lp, 'lock');
+    assert(
+        lk.owner == alice() && lk.amount == liq && lk.unlock_at == T0 + 30 * DAY && lk.token == lp,
+        'lock',
+    );
     assert(l.total_locked(lp) == liq, 'total');
     assert(erc(lp).balance_of(alice()) == 0, 'moved');
     assert(l.token_lock_count(lp) == 1 && l.token_lock_at(lp, 0) == id, 'token index');
@@ -259,7 +287,11 @@ fn locked_lp_still_earns_swap_fees() {
 // ---------- farm ----------
 
 fn farm(staking: ContractAddress, reward: ContractAddress) -> IQubytFarmDispatcher {
-    let (f, _) = declare("QubytFarm").unwrap().contract_class().deploy(@array![owner().into(), staking.into(), reward.into(), (7 * DAY).into()]).unwrap();
+    let (f, _) = declare("QubytFarm")
+        .unwrap()
+        .contract_class()
+        .deploy(@array![owner().into(), staking.into(), reward.into(), (7 * DAY).into()])
+        .unwrap();
     IQubytFarmDispatcher { contract_address: f }
 }
 
@@ -430,7 +462,10 @@ fn split_lock() {
     let id2 = l.split(id, liq / 3);
     assert(l.get_lock(id).amount == liq - liq / 3, 'old');
     let n = l.get_lock(id2);
-    assert(n.amount == liq / 3 && n.owner == alice() && n.unlock_at == T0 + 30 * DAY && n.token == lp, 'new');
+    assert(
+        n.amount == liq / 3 && n.owner == alice() && n.unlock_at == T0 + 30 * DAY && n.token == lp,
+        'new',
+    );
     assert(l.total_locked(lp) == liq, 'total unchanged');
     assert(l.token_lock_count(lp) == 2 && l.owner_lock_count(alice()) == 2, 'indexed');
 }
@@ -452,9 +487,13 @@ fn claim_fees_while_locked_keeps_principal() {
     assert(erc(lp).balance_of(alice()) == got, 'alice got fee LP');
     let left = l.get_lock(id).amount;
     assert(left == liq - got, 'principal stays');
-    // the LP left in the lock is still worth at least what was locked (rounding favours the lock, by dust)
+    // the LP left in the lock is still worth at least what was locked (rounding favours the lock,
+    // by dust)
     let v = lp_value(d, lp, left);
-    assert(v >= locked_value - 1 && v <= locked_value + locked_value / 1_000_000_000_000_000, 'principal value kept');
+    assert(
+        v >= locked_value - 1 && v <= locked_value + locked_value / 1_000_000_000_000_000,
+        'principal value kept',
+    );
     // claiming again right away: nothing
     assert(l.claimable_fees(id) == 0, 'settled');
 }

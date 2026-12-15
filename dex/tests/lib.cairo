@@ -1,3 +1,6 @@
 mod dex;
-mod locker_farm;
+mod ekubo_pegger;
 mod launcher;
+mod locker_farm;
+mod pegger;
+mod pegger_fork;
