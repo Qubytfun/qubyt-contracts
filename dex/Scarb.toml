@@ -39,3 +39,9 @@ sort-module-level-items = true
 # Smaller classes = cheaper declares. Release builds avoid inlining.
 [profile.release.cairo]
 inlining-strategy = 8
+
+# Mainnet fork for the pegger check (tests marked #[ignore]; run with --include-ignored).
+[[tool.snforge.fork]]
+name = "MAINNET_LATEST"
+url = "https://starknet-rpc.publicnode.com"
+block_id.tag = "latest"
