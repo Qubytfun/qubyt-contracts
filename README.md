@@ -51,8 +51,17 @@ Deployed on Starknet mainnet.
 | QubytBurner (QBYT pair) | `0x11a846981a2f961e244c1eecd1c5db6be694cbc03a0689f174b3dce2b894ed6` |
 | QubytLauncher (wSPYx pair) | `0x71a6d3738b31ba58d8be75df8ce1326e44f2afade83cf018517673dd17f2bcf` |
 | QubytBurner (wSPYx pair) | `0x3c981cc421f1070a6a507e96dea22375ba7b81be0b121e98e1daaedcf38a2d3` |
+| QubytPairLauncher (pairs with any Qubyt coin) | `0x5c2617dd49979aaaa1d308d59a3dec6a6c33876b183910c37bd77da8fd6c27b` |
+| QubytBurner (pair launcher) | `0x79f81c7140e49b566af4a9c89ebb0d1a43da7fb74b8b8e8eef078a805e4f495` |
+| QubytSpecialLauncher | `0x3039793e301720137ac2dd4660ca62b1456f7313f32a93164b308e0d4d05c4e` |
+| QubytBurner (special launcher) | `0x2c0164aa980958fb5cee01fe5f670334d76886b1ac447c9d367460a9aa1eed3` |
+| QubytDropVault | `0x461bfec9417ceea701ebd5ea04c44263ce3adfe64ceec7f28b0e99438840b7d` |
+| QubytLocker (LP locker) | `0x2d72c4ed4003877ecf94e0db29781e811179f513bd09c8bd4c0ab09664284ba` |
+| QubytLockerV2 (LP locker) | `0x30f7f77a76fb39246e7af4c6df5afeb791ec77a842ec55558f56dc0c11b5ff9` |
 
 Each launched token is a `QubytToken` deployed by the launcher.
+
+The contracts in this table, and the Qubyt DEX factory, router, LP locker and launcher v1 in [dex/README.md](dex/README.md), were deployed from the Qubyt deployer account `0x042f07722e69f59173f15256970262b9f236d35d16c4b704cbe61a8c42d41f20`. Source for the pair launcher, special launcher, drop vault and lockers is not in this repo yet.
 
 ### Verify the deployed code
 
