@@ -14,23 +14,44 @@
 //!    coin's address only exists once this transaction runs).
 //! Max wallet is the token's own (QubytCappedToken): no buy may take a wallet above 3.33%, forever;
 //! the creator's dev buy is exempt once, wallet-to-wallet transfers aren't capped, and this
-//! launcher can list exempt receivers (is_cap_exempt; adding one waits 48h).
+//! launcher can list exempt receivers (is_cap_exempt; owner, takes effect at once).
 //!
 //! Fees are taken in the quote on every trade and set aside in the pool. `collect_fees` (anyone)
-//! takes them and splits them, frozen per launch:
-//!   before graduation: `protocol_bps` (40%) to Qubyt, 60% to the creator side;
-//!   after graduation:  40% to Qubyt, GRAD_LP_BPS (20%) added to the pool's liquidity for good,
-//!                      40% to the creator side.
+//! takes them and splits them:
+//!   Qubyt's share: `protocol_bps` (40%), frozen per launch;
+//!   the rest is the creator side. After graduation `grad_lp_bps` of the creator side (10%) is
+//!   added to the pool's liquidity for good, so the pool keeps getting deeper. With the defaults
+//!   that is 40% Qubyt / 6% liquidity / 54% creator side.
 //! The creator side is split the way the creator chose: creator / holders (streamed in the quote)
 //! / buyback & burn of the coin (bucket spent by the keeper with a minimum output, so a
 //! permissionless call can't be sandwiched).
 //!
+//! Keeper gas (v3.1): the keeper's own fee collections and creator burns can pay back its gas out
+//! of the coin's own fees (`collect_fees_paid` / `buyback_and_burn_paid`), never more than
+//! `gas_refund_bps` of the amount handled and never more than the owner's per-quote maximum (0 =
+//! no refund in that quote). Anyone can still call the free `collect_fees`.
+//!
+//! Settings instead of fixed numbers (v3), so a change never needs a new launcher address:
+//!   `grad_lp_bps`      owner, 0 .. MAX_GRAD_LP_BPS; applies to every coin launched here, also the
+//!                      ones already live (it only moves fees between a coin's own pool and its
+//!                      own creator side, never to Qubyt);
+//!   fee range          owner, the pool fees a creator may pick (future launches);
+//!   coin / pool class  owner, the code future launches deploy (live coins and pools never change);
+//!   quote setters      addresses the owner lets set start / graduation prices (peggers, pair
+//!                      helpers), so the owner wallet can hold the launcher directly;
+//!   fee recipient      owner, optional per quote: where Qubyt's share and the creation fee go for
+//!                      launches in that quote (default: the fee router).
+//!
 //! Graduation (milestone, no migration): market cap at/above `grad_mcap` (in the quote, frozen per
 //! launch; ~$69k, 17.25x the start, like Ekubo launches) held for 10 minutes.
 //!
-//! Non-upgradeable.
+//! Upgradeable by the owner (v3): `upgrade` swaps in new launcher code at once and emits
+//! `Upgraded`. This keeps one launcher address for wallets, aggregators and trackers when the rules
+//! change. What an upgrade can never do: take liquidity out of a pool. Every coin's liquidity sits
+//! in its own QubytLaunchPool, which is not upgradeable and has no withdraw function. An upgrade
+//! can change how FUTURE fees are split, unclaimed creator fees and burn buckets held here, and who
+//! administers the coins, so the owner key must be kept safe.
 
-use qubyt::interfaces::ExclusionProposal;
 use starknet::{ClassHash, ContractAddress};
 
 #[derive(Copy, Drop, Serde, PartialEq, Debug, starknet::Store)]
@@ -138,7 +159,20 @@ pub trait IQubytDexLauncher<T> {
     fn buyback_and_burn(
         ref self: T, token: ContractAddress, amount_in: u256, min_tokens_out: u256,
     ) -> u256;
+    /// Keeper only: collect_fees, and the keeper takes back up to `gas` (in the coin's quote) for
+    /// the transaction, capped by gas_refund (see the top of the file). Returns the quote
+    /// collected.
+    fn collect_fees_paid(ref self: T, token: ContractAddress, gas: u256) -> u256;
+    /// Keeper only: buyback_and_burn of `amount_in`, plus up to `gas` from the same burn bucket
+    /// paid to the keeper for the transaction, capped by gas_refund.
+    fn buyback_and_burn_paid(
+        ref self: T, token: ContractAddress, amount_in: u256, min_tokens_out: u256, gas: u256,
+    ) -> u256;
+    /// (most of an amount the keeper may take, bps; most per call in `quote`, 0 = none)
+    fn gas_refund(self: @T, quote: ContractAddress) -> (u16, u256);
     // owner
+    fn set_gas_refund_bps(ref self: T, bps: u16);
+    fn set_gas_refund_max(ref self: T, quote: ContractAddress, max: u256);
     fn set_creation_fee(ref self: T, fee: u256);
     fn set_protocol_bps(ref self: T, bps: u16);
     fn set_fee_router(ref self: T, fee_router: ContractAddress);
@@ -147,42 +181,54 @@ pub trait IQubytDexLauncher<T> {
         ref self: T, quote: ContractAddress, enabled: bool, virtual_quote: u256, grad_mcap: u256,
     );
     fn set_paused(ref self: T, paused: bool);
-    // holder-reward exclusions (48h timelock, like the other launchers)
-    fn propose_reward_exclusion(
+    /// Share of the creator side added to the pool after graduation. Applies to every coin here.
+    fn set_grad_lp_bps(ref self: T, bps: u16);
+    fn grad_lp_bps(self: @T) -> u16;
+    /// Pool fees (pips, whole percents) a creator may pick from now on.
+    fn set_fee_range(ref self: T, min_fee: u32, max_fee: u32);
+    /// Code used by future launches only.
+    fn set_token_class_hash(ref self: T, class_hash: ClassHash);
+    fn set_pool_class_hash(ref self: T, class_hash: ClassHash);
+    /// Lets `account` call set_quote (start / graduation prices) without owning the launcher.
+    fn set_quote_setter(ref self: T, account: ContractAddress, allowed: bool);
+    fn is_quote_setter(self: @T, account: ContractAddress) -> bool;
+    /// Where Qubyt's share and the creation fee go for launches in `quote`; zero = the fee router.
+    fn set_quote_fee_recipient(ref self: T, quote: ContractAddress, recipient: ContractAddress);
+    fn fee_recipient(self: @T, quote: ContractAddress) -> ContractAddress;
+    /// New launcher code at the same address, at once (see the top of the file).
+    fn upgrade(ref self: T, class_hash: ClassHash);
+    /// Owner, at once: take `account` out of (or back into) a coin's holder rewards. System
+    /// accounts (pool, launcher, fee routers, the coin, zero, dead) can never be put back in.
+    fn set_reward_exclusion(
         ref self: T, token: ContractAddress, account: ContractAddress, excluded: bool,
     );
-    fn execute_reward_exclusion(ref self: T, token: ContractAddress, account: ContractAddress);
-    fn cancel_reward_exclusion(ref self: T, token: ContractAddress, account: ContractAddress);
-    fn get_reward_exclusion_proposal(
-        self: @T, token: ContractAddress, account: ContractAddress,
-    ) -> ExclusionProposal;
     fn is_protected_exclusion(self: @T, token: ContractAddress, account: ContractAddress) -> bool;
-    // max-wallet exemptions for every coin launched here (QubytCappedToken asks is_cap_exempt):
-    // adding one waits EXCLUSION_DELAY (48h) like reward exclusions, removing one is immediate (it
-    // only makes the cap stricter)
-    fn propose_cap_exempt(ref self: T, account: ContractAddress, exempt: bool);
-    fn execute_cap_exempt(ref self: T, account: ContractAddress);
-    fn cancel_cap_exempt(ref self: T, account: ContractAddress);
-    fn get_cap_exempt_proposal(self: @T, account: ContractAddress) -> ExclusionProposal;
+    /// Owner, at once: let `account` buy above the max wallet of every coin launched here
+    /// (QubytCappedToken asks is_cap_exempt), or take that away.
+    fn set_cap_exempt(ref self: T, account: ContractAddress, exempt: bool);
 }
 
 /// Qubyt's share of every pool fee (owner can lower it for future launches, never above 50%).
 pub const DEFAULT_PROTOCOL_BPS: u16 = 4000;
 pub const MAX_PROTOCOL_BPS: u16 = 5000;
-/// After graduation this share of every fee is added to the pool's liquidity (from the creator
-/// side).
-pub const GRAD_LP_BPS: u16 = 2000;
+/// After graduation this share of the CREATOR SIDE is added to the pool's liquidity. Starting
+/// value; the owner can change it (set_grad_lp_bps) up to MAX_GRAD_LP_BPS.
+pub const DEFAULT_GRAD_LP_BPS: u16 = 1000;
+pub const MAX_GRAD_LP_BPS: u16 = 5000;
 /// Pool fee a creator can pick, in pips, same choices as an Ekubo launch: 1%, 2%, 3%, 4% or 5%.
+/// Starting range; the owner can change it (set_fee_range) up to FEE_RANGE_CAP (10%).
 pub const MIN_LAUNCH_FEE: u32 = 10000;
 pub const MAX_LAUNCH_FEE: u32 = 50000;
+pub const FEE_RANGE_CAP: u32 = 100000;
 /// Sanity cap on the creation fee: 10,000 STRK.
 pub const MAX_CREATION_FEE: u256 = 10_000_000_000_000_000_000_000;
 /// Graduation market cap must fit 128 bits (keeps grad_mcap * reserve inside a u256).
 pub const MAX_GRAD_MCAP: u256 = 0xffffffffffffffffffffffffffffffff;
 pub const GRAD_CONFIRM: u64 = 600;
-pub const EXCLUSION_DELAY: u64 = 2 * 86400;
-pub const EXCLUSION_EXPIRY: u64 = 7 * 86400;
 pub const BPS: u256 = 10000;
+/// Keeper gas refunds: at most this share of the amount handled (owner setting up to the cap).
+pub const DEFAULT_GAS_REFUND_BPS: u16 = 500;
+pub const MAX_GAS_REFUND_BPS: u16 = 2000;
 
 #[starknet::contract]
 pub mod QubytDexLauncher {
@@ -190,13 +236,13 @@ pub mod QubytDexLauncher {
     use core::poseidon::poseidon_hash_span;
     use openzeppelin_access::ownable::OwnableComponent;
     use openzeppelin_interfaces::erc20::{IERC20Dispatcher, IERC20DispatcherTrait};
-    use qubyt::interfaces::{ExclusionProposal, IQubytTokenDispatcher, IQubytTokenDispatcherTrait};
+    use qubyt::interfaces::{IQubytTokenDispatcher, IQubytTokenDispatcherTrait};
     use qubyt::math::{TOTAL_SUPPLY, mul_div};
     use starknet::storage::{
         Map, StorageMapReadAccess, StorageMapWriteAccess, StoragePointerReadAccess,
         StoragePointerWriteAccess,
     };
-    use starknet::syscalls::deploy_syscall;
+    use starknet::syscalls::{deploy_syscall, replace_class_syscall};
     use starknet::{
         ClassHash, ContractAddress, SyscallResultTrait, get_block_timestamp, get_caller_address,
         get_contract_address, get_tx_info,
@@ -204,9 +250,10 @@ pub mod QubytDexLauncher {
     use crate::capped_token::ICapExempt;
     use crate::launch_pool::{IQubytLaunchPoolDispatcher, IQubytLaunchPoolDispatcherTrait};
     use super::{
-        BPS, DEFAULT_PROTOCOL_BPS, DexGradState, DexLaunchInfo, DexLauncherConfig, DexQuoteConfig,
-        EXCLUSION_DELAY, EXCLUSION_EXPIRY, GRAD_CONFIRM, GRAD_LP_BPS, IQubytDexLauncher,
-        MAX_CREATION_FEE, MAX_GRAD_MCAP, MAX_LAUNCH_FEE, MAX_PROTOCOL_BPS, MIN_LAUNCH_FEE,
+        BPS, DEFAULT_GAS_REFUND_BPS, DEFAULT_GRAD_LP_BPS, DEFAULT_PROTOCOL_BPS, DexGradState,
+        DexLaunchInfo, DexLauncherConfig, DexQuoteConfig, FEE_RANGE_CAP, GRAD_CONFIRM,
+        IQubytDexLauncher, MAX_CREATION_FEE, MAX_GAS_REFUND_BPS, MAX_GRAD_LP_BPS, MAX_GRAD_MCAP,
+        MAX_LAUNCH_FEE, MAX_PROTOCOL_BPS, MIN_LAUNCH_FEE,
     };
 
     const DEAD_ADDRESS: felt252 = 0xdead;
@@ -235,7 +282,6 @@ pub mod QubytDexLauncher {
         count: u64,
         entered: bool,
         was_fee_router: Map<ContractAddress, bool>,
-        exclusion_proposals: Map<(ContractAddress, ContractAddress), ExclusionProposal>,
         quote_cfg: Map<ContractAddress, DexQuoteConfig>,
         quote_known: Map<ContractAddress, bool>,
         quote_list: Map<u32, ContractAddress>,
@@ -246,9 +292,21 @@ pub mod QubytDexLauncher {
         burned: Map<ContractAddress, u256>,
         grad: Map<ContractAddress, DexGradState>,
         /// receivers allowed to buy above every coin's max wallet, see
-        /// propose_cap_exempt
+        /// set_cap_exempt
         cap_exempt: Map<ContractAddress, bool>,
-        cap_proposals: Map<ContractAddress, ExclusionProposal>,
+        /// share of the creator side added to the pool after graduation (all coins here)
+        grad_lp_bps: u16,
+        /// pool fees a creator may pick (pips)
+        min_fee: u32,
+        max_fee: u32,
+        /// may call set_quote besides the owner
+        quote_setters: Map<ContractAddress, bool>,
+        /// quote -> where Qubyt's share goes for launches in it (zero = fee_router)
+        quote_fee_to: Map<ContractAddress, ContractAddress>,
+        /// keeper gas refunds (v3.1): set flag, share cap (bps) and per-quote maximum per call
+        gas_refund_set: bool,
+        gas_refund_bps: u16,
+        gas_refund_max: Map<ContractAddress, u256>,
     }
 
     #[event]
@@ -268,21 +326,17 @@ pub mod QubytDexLauncher {
         KeeperSet: KeeperSet,
         QuoteSet: QuoteSet,
         PausedSet: PausedSet,
-        RewardExclusionProposed: RewardExclusionProposed,
-        RewardExclusionExecuted: RewardExclusionExecuted,
-        RewardExclusionCancelled: RewardExclusionCancelled,
-        CapExemptProposed: CapExemptProposed,
+        GradLpBpsSet: GradLpBpsSet,
+        FeeRangeSet: FeeRangeSet,
+        TokenClassHashSet: TokenClassHashSet,
+        PoolClassHashSet: PoolClassHashSet,
+        QuoteSetterSet: QuoteSetterSet,
+        QuoteFeeRecipientSet: QuoteFeeRecipientSet,
+        Upgraded: Upgraded,
+        KeeperGasPaid: KeeperGasPaid,
+        GasRefundSet: GasRefundSet,
+        RewardExclusionSet: RewardExclusionSet,
         CapExemptSet: CapExemptSet,
-        CapExemptCancelled: CapExemptCancelled,
-    }
-
-    #[derive(Drop, starknet::Event)]
-    pub struct CapExemptProposed {
-        #[key]
-        pub account: ContractAddress,
-        pub exempt: bool,
-        pub ready_at: u64,
-        pub expires_at: u64,
     }
 
     #[derive(Drop, starknet::Event)]
@@ -290,12 +344,6 @@ pub mod QubytDexLauncher {
         #[key]
         pub account: ContractAddress,
         pub exempt: bool,
-    }
-
-    #[derive(Drop, starknet::Event)]
-    pub struct CapExemptCancelled {
-        #[key]
-        pub account: ContractAddress,
     }
 
     #[derive(Drop, starknet::Event)]
@@ -399,29 +447,60 @@ pub mod QubytDexLauncher {
         pub paused: bool,
     }
     #[derive(Drop, starknet::Event)]
-    pub struct RewardExclusionProposed {
+    pub struct GradLpBpsSet {
+        pub bps: u16,
+    }
+    #[derive(Drop, starknet::Event)]
+    pub struct FeeRangeSet {
+        pub min_fee: u32,
+        pub max_fee: u32,
+    }
+    #[derive(Drop, starknet::Event)]
+    pub struct TokenClassHashSet {
+        pub class_hash: ClassHash,
+    }
+    #[derive(Drop, starknet::Event)]
+    pub struct PoolClassHashSet {
+        pub class_hash: ClassHash,
+    }
+    #[derive(Drop, starknet::Event)]
+    pub struct QuoteSetterSet {
+        #[key]
+        pub account: ContractAddress,
+        pub allowed: bool,
+    }
+    #[derive(Drop, starknet::Event)]
+    pub struct KeeperGasPaid {
+        #[key]
+        pub token: ContractAddress,
+        pub keeper: ContractAddress,
+        /// in the coin's quote
+        pub amount: u256,
+    }
+    #[derive(Drop, starknet::Event)]
+    pub struct GasRefundSet {
+        #[key]
+        pub quote: ContractAddress,
+        pub bps: u16,
+        pub max: u256,
+    }
+    #[derive(Drop, starknet::Event)]
+    pub struct Upgraded {
+        pub class_hash: ClassHash,
+    }
+    #[derive(Drop, starknet::Event)]
+    pub struct QuoteFeeRecipientSet {
+        #[key]
+        pub quote: ContractAddress,
+        pub recipient: ContractAddress,
+    }
+    #[derive(Drop, starknet::Event)]
+    pub struct RewardExclusionSet {
         #[key]
         pub token: ContractAddress,
         #[key]
         pub account: ContractAddress,
         pub excluded: bool,
-        pub ready_at: u64,
-        pub expires_at: u64,
-    }
-    #[derive(Drop, starknet::Event)]
-    pub struct RewardExclusionExecuted {
-        #[key]
-        pub token: ContractAddress,
-        #[key]
-        pub account: ContractAddress,
-        pub excluded: bool,
-    }
-    #[derive(Drop, starknet::Event)]
-    pub struct RewardExclusionCancelled {
-        #[key]
-        pub token: ContractAddress,
-        #[key]
-        pub account: ContractAddress,
     }
 
     /// Quote `strk` is allowlisted at construction with `strk_virtual_quote` / `strk_grad_mcap`.
@@ -451,6 +530,9 @@ pub mod QubytDexLauncher {
         self.was_fee_router.write(fee_router, true);
         self.keeper.write(keeper);
         self.protocol_bps.write(DEFAULT_PROTOCOL_BPS);
+        self.grad_lp_bps.write(DEFAULT_GRAD_LP_BPS);
+        self.min_fee.write(MIN_LAUNCH_FEE);
+        self.max_fee.write(MAX_LAUNCH_FEE);
         self._set_creation_fee(creation_fee);
         self._set_quote(strk, true, strk_virtual_quote, strk_grad_mcap);
         // starting max-wallet exemptions, public in the deploy tx; later ones
@@ -487,7 +569,9 @@ pub mod QubytDexLauncher {
             assert(!self.paused.read(), 'PAUSED');
             let qcfg = self.quote_cfg.read(quote_token);
             assert(qcfg.enabled, 'QUOTE_NOT_ALLOWED');
-            assert(fee >= MIN_LAUNCH_FEE && fee <= MAX_LAUNCH_FEE && fee % 10000 == 0, 'FEE');
+            assert(
+                fee >= self.min_fee.read() && fee <= self.max_fee.read() && fee % 10000 == 0, 'FEE',
+            );
             assert(
                 Into::<u16, u256>::into(creator_bps) + holder_bps.into() + burn_bps.into() == BPS,
                 'SPLIT_BPS',
@@ -495,13 +579,15 @@ pub mod QubytDexLauncher {
             let creator = get_caller_address();
             let now = get_block_timestamp();
 
-            // 1. creation fee (STRK) -> fee router, bounded by the caller
+            // 1. creation fee (STRK) -> fee router (or this quote's recipient), bounded by the
+            //    caller
+            let fee_to = self._fee_recipient(quote_token);
             let creation_fee = self.creation_fee.read();
             assert(creation_fee <= max_creation_fee, 'FEE_TOO_HIGH');
             if creation_fee > 0 {
                 assert(
                     IERC20Dispatcher { contract_address: self.strk.read() }
-                        .transfer_from(creator, self.fee_router.read(), creation_fee),
+                        .transfer_from(creator, fee_to, creation_fee),
                     'FEE_TRANSFER_FAILED',
                 );
             }
@@ -530,6 +616,9 @@ pub mod QubytDexLauncher {
             // the pool holds the supply: excluded from rewards and from the anti-snipe cap
             qtoken.set_excluded(pool_addr, true);
             qtoken.set_excluded(self.fee_router.read(), true);
+            if fee_to != self.fee_router.read() {
+                qtoken.set_excluded(fee_to, true);
+            }
             assert(
                 IERC20Dispatcher { contract_address: token_addr }.transfer(pool_addr, TOTAL_SUPPLY),
                 'TRANSFER_FAILED',
@@ -597,55 +686,12 @@ pub mod QubytDexLauncher {
         }
 
         fn collect_fees(ref self: ContractState, token: ContractAddress) -> u256 {
-            self._enter();
-            let info = self._info(token);
-            let graduated = self._check_graduation(token, @info);
-            let pool = IQubytLaunchPoolDispatcher { contract_address: info.pool };
-            let total = pool.collect();
-            if total == 0 {
-                self._exit();
-                return 0;
-            }
-            let quote = IERC20Dispatcher { contract_address: info.quote_token };
+            self._collect(token, 0)
+        }
 
-            // Qubyt, then (after graduation) liquidity, then the creator side
-            let protocol = mul_div(total, info.protocol_bps.into(), BPS);
-            let to_liquidity = if graduated {
-                mul_div(total, GRAD_LP_BPS.into(), BPS)
-            } else {
-                0
-            };
-            let rest = total - protocol - to_liquidity;
-            let creator = mul_div(rest, info.creator_bps.into(), BPS);
-            let burn = mul_div(rest, info.burn_bps.into(), BPS);
-            let holders = rest - creator - burn;
-
-            if protocol > 0 {
-                assert(quote.transfer(self.fee_router.read(), protocol), 'TRANSFER_FAILED');
-            }
-            if to_liquidity > 0 {
-                assert(quote.approve(info.pool, to_liquidity), 'APPROVE_FAILED');
-                pool.add_liquidity(to_liquidity);
-                let mut gs = self.grad.read(token);
-                gs.liquidity_added += to_liquidity;
-                self.grad.write(token, gs);
-            }
-            if creator > 0 {
-                self._accrue_creator(token, info.creator, info.quote_token, creator);
-            }
-            if holders > 0 {
-                assert(quote.approve(token, holders), 'APPROVE_FAILED');
-                IQubytTokenDispatcher { contract_address: token }.deposit_rewards(holders);
-            }
-            if burn > 0 {
-                self.burn_bucket.write(token, self.burn_bucket.read(token) + burn);
-            }
-            self
-                .emit(
-                    FeesCollected { token, total, protocol, to_liquidity, creator, holders, burn },
-                );
-            self._exit();
-            total
+        fn collect_fees_paid(ref self: ContractState, token: ContractAddress, gas: u256) -> u256 {
+            assert(get_caller_address() == self.keeper.read(), 'ONLY_KEEPER');
+            self._collect(token, gas)
         }
 
         fn pending_fees(self: @ContractState, token: ContractAddress) -> u256 {
@@ -712,11 +758,11 @@ pub mod QubytDexLauncher {
                 token_class_hash: self.token_class_hash.read(),
                 creation_fee: self.creation_fee.read(),
                 protocol_bps: self.protocol_bps.read(),
-                grad_lp_bps: GRAD_LP_BPS,
+                grad_lp_bps: self.grad_lp_bps.read(),
                 paused: self.paused.read(),
                 total_supply: TOTAL_SUPPLY,
-                min_fee: MIN_LAUNCH_FEE,
-                max_fee: MAX_LAUNCH_FEE,
+                min_fee: self.min_fee.read(),
+                max_fee: self.max_fee.read(),
             }
         }
 
@@ -778,24 +824,36 @@ pub mod QubytDexLauncher {
         fn buyback_and_burn(
             ref self: ContractState, token: ContractAddress, amount_in: u256, min_tokens_out: u256,
         ) -> u256 {
-            self._enter();
-            assert(get_caller_address() == self.keeper.read(), 'ONLY_KEEPER');
-            let info = self._info(token);
-            let have = self.burn_bucket.read(token);
-            assert(amount_in > 0 && amount_in <= have, 'EXCEEDS_BUCKET');
-            self.burn_bucket.write(token, have - amount_in);
-            assert(
-                IERC20Dispatcher { contract_address: info.quote_token }
-                    .approve(info.pool, amount_in),
-                'APPROVE_FAILED',
-            );
-            let out = IQubytLaunchPoolDispatcher { contract_address: info.pool }
-                .buy(amount_in, min_tokens_out, get_contract_address());
-            IQubytTokenDispatcher { contract_address: token }.burn(out);
-            self.burned.write(token, self.burned.read(token) + out);
-            self.emit(BuybackBurned { token, quote_in: amount_in, tokens_burned: out });
-            self._exit();
-            out
+            self._buyback(token, amount_in, min_tokens_out, 0)
+        }
+
+        fn buyback_and_burn_paid(
+            ref self: ContractState,
+            token: ContractAddress,
+            amount_in: u256,
+            min_tokens_out: u256,
+            gas: u256,
+        ) -> u256 {
+            self._buyback(token, amount_in, min_tokens_out, gas)
+        }
+
+        fn gas_refund(self: @ContractState, quote: ContractAddress) -> (u16, u256) {
+            (self._gas_refund_bps(), self.gas_refund_max.read(quote))
+        }
+
+        fn set_gas_refund_bps(ref self: ContractState, bps: u16) {
+            self.ownable.assert_only_owner();
+            assert(bps <= MAX_GAS_REFUND_BPS, 'GAS_REFUND_BPS_CAP');
+            self.gas_refund_bps.write(bps);
+            self.gas_refund_set.write(true);
+            self.emit(GasRefundSet { quote: 0.try_into().unwrap(), bps, max: 0 });
+        }
+
+        fn set_gas_refund_max(ref self: ContractState, quote: ContractAddress, max: u256) {
+            self.ownable.assert_only_owner();
+            assert(quote.is_non_zero(), 'ZERO_QUOTE');
+            self.gas_refund_max.write(quote, max);
+            self.emit(GasRefundSet { quote, bps: self._gas_refund_bps(), max });
         }
 
         fn set_creation_fee(ref self: ContractState, fee: u256) {
@@ -831,7 +889,11 @@ pub mod QubytDexLauncher {
             virtual_quote: u256,
             grad_mcap: u256,
         ) {
-            self.ownable.assert_only_owner();
+            let caller = get_caller_address();
+            assert(
+                caller == self.ownable.owner() || self.quote_setters.read(caller),
+                'ONLY_QUOTE_SETTER',
+            );
             self._set_quote(quote, enabled, virtual_quote, grad_mcap);
         }
 
@@ -841,7 +903,82 @@ pub mod QubytDexLauncher {
             self.emit(PausedSet { paused });
         }
 
-        fn propose_reward_exclusion(
+        fn set_grad_lp_bps(ref self: ContractState, bps: u16) {
+            self.ownable.assert_only_owner();
+            assert(bps <= MAX_GRAD_LP_BPS, 'GRAD_LP_BPS_CAP');
+            self.grad_lp_bps.write(bps);
+            self.emit(GradLpBpsSet { bps });
+        }
+
+        fn grad_lp_bps(self: @ContractState) -> u16 {
+            self.grad_lp_bps.read()
+        }
+
+        fn set_fee_range(ref self: ContractState, min_fee: u32, max_fee: u32) {
+            self.ownable.assert_only_owner();
+            assert(
+                min_fee >= 10000
+                    && min_fee <= max_fee
+                    && max_fee <= FEE_RANGE_CAP
+                    && min_fee % 10000 == 0
+                    && max_fee % 10000 == 0,
+                'FEE_RANGE',
+            );
+            self.min_fee.write(min_fee);
+            self.max_fee.write(max_fee);
+            self.emit(FeeRangeSet { min_fee, max_fee });
+        }
+
+        fn set_token_class_hash(ref self: ContractState, class_hash: ClassHash) {
+            self.ownable.assert_only_owner();
+            assert(class_hash.is_non_zero(), 'ZERO_CLASS_HASH');
+            self.token_class_hash.write(class_hash);
+            self.emit(TokenClassHashSet { class_hash });
+        }
+
+        fn set_pool_class_hash(ref self: ContractState, class_hash: ClassHash) {
+            self.ownable.assert_only_owner();
+            assert(class_hash.is_non_zero(), 'ZERO_CLASS_HASH');
+            self.pool_class_hash.write(class_hash);
+            self.emit(PoolClassHashSet { class_hash });
+        }
+
+        fn set_quote_setter(ref self: ContractState, account: ContractAddress, allowed: bool) {
+            self.ownable.assert_only_owner();
+            assert(account.is_non_zero(), 'ZERO_ADDRESS');
+            self.quote_setters.write(account, allowed);
+            self.emit(QuoteSetterSet { account, allowed });
+        }
+
+        fn is_quote_setter(self: @ContractState, account: ContractAddress) -> bool {
+            self.quote_setters.read(account)
+        }
+
+        fn set_quote_fee_recipient(
+            ref self: ContractState, quote: ContractAddress, recipient: ContractAddress,
+        ) {
+            self.ownable.assert_only_owner();
+            assert(quote.is_non_zero(), 'ZERO_QUOTE');
+            self.quote_fee_to.write(quote, recipient);
+            if recipient.is_non_zero() {
+                // like a fee router: stays out of holder rewards on every coin, for good
+                self.was_fee_router.write(recipient, true);
+            }
+            self.emit(QuoteFeeRecipientSet { quote, recipient });
+        }
+
+        fn fee_recipient(self: @ContractState, quote: ContractAddress) -> ContractAddress {
+            self._fee_recipient(quote)
+        }
+
+        fn upgrade(ref self: ContractState, class_hash: ClassHash) {
+            self.ownable.assert_only_owner();
+            assert(class_hash.is_non_zero(), 'ZERO_CLASS_HASH');
+            replace_class_syscall(class_hash).unwrap_syscall();
+            self.emit(Upgraded { class_hash });
+        }
+
+        fn set_reward_exclusion(
             ref self: ContractState,
             token: ContractAddress,
             account: ContractAddress,
@@ -853,101 +990,13 @@ pub mod QubytDexLauncher {
             if !excluded {
                 assert(!self.is_protected_exclusion(token, account), 'PROTECTED_EXCLUSION');
             }
-            let ready_at = get_block_timestamp() + EXCLUSION_DELAY;
-            let expires_at = ready_at + EXCLUSION_EXPIRY;
-            self
-                .exclusion_proposals
-                .write((token, account), ExclusionProposal { excluded, ready_at, expires_at });
-            self.emit(RewardExclusionProposed { token, account, excluded, ready_at, expires_at });
+            IQubytTokenDispatcher { contract_address: token }.set_excluded(account, excluded);
+            self.emit(RewardExclusionSet { token, account, excluded });
         }
 
-        fn execute_reward_exclusion(
-            ref self: ContractState, token: ContractAddress, account: ContractAddress,
-        ) {
-            let p = self.exclusion_proposals.read((token, account));
-            assert(p.ready_at != 0, 'NO_PROPOSAL');
-            let now = get_block_timestamp();
-            assert(now >= p.ready_at, 'TIMELOCK_NOT_PASSED');
-            assert(now <= p.expires_at, 'PROPOSAL_EXPIRED');
-            if !p.excluded {
-                assert(!self.is_protected_exclusion(token, account), 'PROTECTED_EXCLUSION');
-            }
-            self
-                .exclusion_proposals
-                .write(
-                    (token, account),
-                    ExclusionProposal { excluded: false, ready_at: 0, expires_at: 0 },
-                );
-            IQubytTokenDispatcher { contract_address: token }.set_excluded(account, p.excluded);
-            self.emit(RewardExclusionExecuted { token, account, excluded: p.excluded });
-        }
-
-        fn cancel_reward_exclusion(
-            ref self: ContractState, token: ContractAddress, account: ContractAddress,
-        ) {
+        fn set_cap_exempt(ref self: ContractState, account: ContractAddress, exempt: bool) {
             self.ownable.assert_only_owner();
-            assert(self.exclusion_proposals.read((token, account)).ready_at != 0, 'NO_PROPOSAL');
-            self
-                .exclusion_proposals
-                .write(
-                    (token, account),
-                    ExclusionProposal { excluded: false, ready_at: 0, expires_at: 0 },
-                );
-            self.emit(RewardExclusionCancelled { token, account });
-        }
-
-        fn get_reward_exclusion_proposal(
-            self: @ContractState, token: ContractAddress, account: ContractAddress,
-        ) -> ExclusionProposal {
-            self.exclusion_proposals.read((token, account))
-        }
-
-        fn propose_cap_exempt(ref self: ContractState, account: ContractAddress, exempt: bool) {
-            self.ownable.assert_only_owner();
-            assert(account.is_non_zero(), 'ZERO_ADDRESS');
-            if !exempt {
-                // removing an exemption only makes the cap stricter: no wait
-                self
-                    .cap_proposals
-                    .write(
-                        account, ExclusionProposal { excluded: false, ready_at: 0, expires_at: 0 },
-                    );
-                self._set_cap_exempt(account, false);
-                return;
-            }
-            let ready_at = get_block_timestamp() + EXCLUSION_DELAY;
-            let expires_at = ready_at + EXCLUSION_EXPIRY;
-            self
-                .cap_proposals
-                .write(account, ExclusionProposal { excluded: true, ready_at, expires_at });
-            self.emit(CapExemptProposed { account, exempt, ready_at, expires_at });
-        }
-
-        fn execute_cap_exempt(ref self: ContractState, account: ContractAddress) {
-            let p = self.cap_proposals.read(account);
-            assert(p.ready_at != 0, 'NO_PROPOSAL');
-            let now = get_block_timestamp();
-            assert(now >= p.ready_at, 'TIMELOCK_NOT_PASSED');
-            assert(now <= p.expires_at, 'PROPOSAL_EXPIRED');
-            self
-                .cap_proposals
-                .write(account, ExclusionProposal { excluded: false, ready_at: 0, expires_at: 0 });
-            self._set_cap_exempt(account, p.excluded);
-        }
-
-        fn cancel_cap_exempt(ref self: ContractState, account: ContractAddress) {
-            self.ownable.assert_only_owner();
-            assert(self.cap_proposals.read(account).ready_at != 0, 'NO_PROPOSAL');
-            self
-                .cap_proposals
-                .write(account, ExclusionProposal { excluded: false, ready_at: 0, expires_at: 0 });
-            self.emit(CapExemptCancelled { account });
-        }
-
-        fn get_cap_exempt_proposal(
-            self: @ContractState, account: ContractAddress,
-        ) -> ExclusionProposal {
-            self.cap_proposals.read(account)
+            self._set_cap_exempt(account, exempt);
         }
 
         /// Accounts that must stay excluded forever: the coin's pool, this launcher, any current or
@@ -970,6 +1019,149 @@ pub mod QubytDexLauncher {
             let info = self.launches.read(token);
             assert(info.token.is_non_zero(), 'UNKNOWN_TOKEN');
             info
+        }
+
+        fn _collect(ref self: ContractState, token: ContractAddress, gas: u256) -> u256 {
+            self._enter();
+            let info = self._info(token);
+            let graduated = self._check_graduation(token, @info);
+            let pool = IQubytLaunchPoolDispatcher { contract_address: info.pool };
+            let collected = pool.collect();
+            if collected == 0 {
+                self._exit();
+                return 0;
+            }
+            let quote = IERC20Dispatcher { contract_address: info.quote_token };
+            // the keeper's gas comes off the top, capped (see the top of the file)
+            let gas_paid = self._pay_keeper_gas(token, info.quote_token, collected, gas);
+            let total = collected - gas_paid;
+
+            // Qubyt first; the rest is the creator side, and after graduation a share of that
+            // side goes into the pool's liquidity
+            let protocol = mul_div(total, info.protocol_bps.into(), BPS);
+            let creator_side = total - protocol;
+            let to_liquidity = if graduated {
+                mul_div(creator_side, self.grad_lp_bps.read().into(), BPS)
+            } else {
+                0
+            };
+            let rest = creator_side - to_liquidity;
+            let creator = mul_div(rest, info.creator_bps.into(), BPS);
+            let burn = mul_div(rest, info.burn_bps.into(), BPS);
+            let holders = rest - creator - burn;
+
+            if protocol > 0 {
+                assert(
+                    quote.transfer(self._fee_recipient(info.quote_token), protocol),
+                    'TRANSFER_FAILED',
+                );
+            }
+            if to_liquidity > 0 {
+                assert(quote.approve(info.pool, to_liquidity), 'APPROVE_FAILED');
+                pool.add_liquidity(to_liquidity);
+                let mut gs = self.grad.read(token);
+                gs.liquidity_added += to_liquidity;
+                self.grad.write(token, gs);
+            }
+            if creator > 0 {
+                self._accrue_creator(token, info.creator, info.quote_token, creator);
+            }
+            if holders > 0 {
+                assert(quote.approve(token, holders), 'APPROVE_FAILED');
+                IQubytTokenDispatcher { contract_address: token }.deposit_rewards(holders);
+            }
+            if burn > 0 {
+                self.burn_bucket.write(token, self.burn_bucket.read(token) + burn);
+            }
+            self
+                .emit(
+                    FeesCollected { token, total, protocol, to_liquidity, creator, holders, burn },
+                );
+            self._exit();
+            collected
+        }
+
+        fn _buyback(
+            ref self: ContractState,
+            token: ContractAddress,
+            amount_in: u256,
+            min_tokens_out: u256,
+            gas: u256,
+        ) -> u256 {
+            self._enter();
+            assert(get_caller_address() == self.keeper.read(), 'ONLY_KEEPER');
+            let info = self._info(token);
+            let have = self.burn_bucket.read(token);
+            assert(amount_in > 0 && amount_in <= have, 'EXCEEDS_BUCKET');
+            // the keeper's gas comes out of the same bucket, on top of amount_in, capped
+            let mut gas_req = gas;
+            if gas_req > have - amount_in {
+                gas_req = have - amount_in;
+            }
+            let gas_paid = self._pay_keeper_gas(token, info.quote_token, amount_in, gas_req);
+            self.burn_bucket.write(token, have - amount_in - gas_paid);
+            assert(
+                IERC20Dispatcher { contract_address: info.quote_token }
+                    .approve(info.pool, amount_in),
+                'APPROVE_FAILED',
+            );
+            let out = IQubytLaunchPoolDispatcher { contract_address: info.pool }
+                .buy(amount_in, min_tokens_out, get_contract_address());
+            IQubytTokenDispatcher { contract_address: token }.burn(out);
+            self.burned.write(token, self.burned.read(token) + out);
+            self.emit(BuybackBurned { token, quote_in: amount_in, tokens_burned: out });
+            self._exit();
+            out
+        }
+
+        fn _gas_refund_bps(self: @ContractState) -> u16 {
+            if self.gas_refund_set.read() {
+                self.gas_refund_bps.read()
+            } else {
+                DEFAULT_GAS_REFUND_BPS
+            }
+        }
+
+        /// Pays the keeper (the caller) min(requested, amount * gas_refund_bps, per-quote max) in
+        /// `quote`. Returns what was paid (0 when no refund is set up for that quote).
+        fn _pay_keeper_gas(
+            ref self: ContractState,
+            token: ContractAddress,
+            quote: ContractAddress,
+            amount: u256,
+            requested: u256,
+        ) -> u256 {
+            if requested == 0 {
+                return 0;
+            }
+            let mut pay = requested;
+            let by_share = mul_div(amount, self._gas_refund_bps().into(), BPS);
+            if pay > by_share {
+                pay = by_share;
+            }
+            let max = self.gas_refund_max.read(quote);
+            if pay > max {
+                pay = max;
+            }
+            if pay == 0 {
+                return 0;
+            }
+            let keeper = get_caller_address();
+            assert(
+                IERC20Dispatcher { contract_address: quote }.transfer(keeper, pay),
+                'TRANSFER_FAILED',
+            );
+            self.emit(KeeperGasPaid { token, keeper, amount: pay });
+            pay
+        }
+
+        fn _fee_recipient(self: @ContractState, quote: ContractAddress) -> ContractAddress {
+            let to = self.quote_fee_to.read(quote);
+            if to.is_non_zero() {
+                to
+            } else {
+                self.fee_router.read()
+            }
         }
 
         fn _deploy_token(
