@@ -83,7 +83,7 @@ Source and class hashes: [dex/README.md](dex/README.md).
 | QubytDexLauncher v3 (current) | `0x7ed4e7b071683adf6695688983450f0406663ed975065daf6a613eb56332011` |
 | QubytDexPegger (launcher v3) | `0x55a81f126904bd024a9c62428b90fb490c3f2f80cdeb91c7af2763f5434b058` |
 | QubytDexPairHelper (launcher v3) | `0x41d488d0fd85acb604d24bc80a5a027e9a7ec30b046b265cbc6b8180bebe9ee` |
-| QubytDexLauncher v2 | `0x5210ce26c6e33ec183d94eff53358f797d1e743ced8d7cedfecf311e229cefd` |
+| QubytDexLauncher v2 (paused) | `0x5210ce26c6e33ec183d94eff53358f797d1e743ced8d7cedfecf311e229cefd` |
 | QubytDexPegger (launcher v2) | `0x2315985ad0851bd783f081ea40b9c6fcfd3433c310d11f3c54cb0a9d435ddd8` |
 | QubytDexPairHelper (launcher v2) | `0x1a3b21735104920dc97b37816d8c5634c33a1fa1057f1cd27fc6cc006ea7dcb` |
 | QubytDexLauncher v1 (paused) | `0x254a3b61e824c8493275cf7d6520a9e6d0e87efb698cb484e33bef0ed3e3264` |
@@ -123,9 +123,9 @@ Two more packages live in their own folders, each with its own `Scarb.toml`:
 | [`perps/`](perps) | Qubyt Perps: perpetual futures with one USDC pool as counterparty, oracle prices and an optional post-quantum gate. 27 testnet markets. |
 | [`pq-account/`](pq-account) | Qubyt Quantum Account: a Falcon-512 (post-quantum) Starknet account, OpenZeppelin's preset under Qubyt's name. |
 
-Both are testnet only and not audited. Try them at [qubyt.fun/perps](https://qubyt.fun/perps).
+Both are testnet only. Try them at [qubyt.fun/perps](https://qubyt.fun/perps).
 
-These contracts have not had a third-party audit. Use at your own risk.
+Use at your own risk.
 
 ## License
 
