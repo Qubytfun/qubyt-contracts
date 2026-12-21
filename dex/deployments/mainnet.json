@@ -112,5 +112,65 @@
     },
     "deployBlock": 19443399,
     "deployedAt": "2026-12-13T13:53:11.787Z"
+  },
+  "pairHelper": {
+    "address": "0x1a3b21735104920dc97b37816d8c5634c33a1fa1057f1cd27fc6cc006ea7dcb",
+    "classHash": "0x5dfe306c5a3fae5dab0ac6b893cb100edf722f9b19b9e96ba64b7deeb509954",
+    "owner": "0x036a389f20e8156d6062f05f5eb4fb883b5459f6aea833aa3c63ded546869204",
+    "pegger": "0x2315985ad0851bd783f081ea40b9c6fcfd3433c310d11f3c54cb0a9d435ddd8",
+    "pairSource": "0x05c2617dd49979aaaa1d308d59a3dec6a6c33876b183910c37bd77da8fd6c27b",
+    "startX100": 125,
+    "gradX100": 1725,
+    "deployBlock": 19732529,
+    "deployedAt": "2026-12-19T04:43:36.021Z"
+  },
+  "launcherV3": {
+    "address": "0x7ed4e7b071683adf6695688983450f0406663ed975065daf6a613eb56332011",
+    "classHash": "0x791ff504847d47ff6d640bf00703411aaf682683691ac4340bba6e525bf167c",
+    "poolClassHash": "0x21ad6ccba7943adab14d42850e396961a9ad619cc5efb1693310b598d48dc8b",
+    "tokenClassHash": "0x55343d4a5c54889a97ceb031483fb1b771595783560115532b284ba11a0d34b",
+    "owner": "0x036a389f20e8156d6062f05f5eb4fb883b5459f6aea833aa3c63ded546869204",
+    "keeper": "0x4ddcce0472c53ae5525785088b251e21590b54e65fb11d881f3803b214e807e",
+    "creationFee": "17000000000000000000",
+    "virtualQuote": "77633995305472303878089",
+    "gradMcap": "1339186419019397241897035",
+    "capExempt": [],
+    "token": "QubytCappedToken",
+    "gradLpBps": 1000,
+    "upgradeable": true,
+    "deployBlock": 19807229,
+    "deployedAt": "2026-12-20T15:40:33.277Z",
+    "firstClassHash": "0x6a0be1f6750ce9b3b30901351133b31a0730ac64e8bbe197536f1f1ef008106"
+  },
+  "peggerV3": {
+    "address": "0x55a81f126904bd024a9c62428b90fb490c3f2f80cdeb91c7af2763f5434b058",
+    "classHash": "0x6d41deada52a8e7b085a066b2ca5b0a1a7bbfb220c55b9a0819a1c93e73c119",
+    "owner": "0x036a389f20e8156d6062f05f5eb4fb883b5459f6aea833aa3c63ded546869204",
+    "launcher": "0x7ed4e7b071683adf6695688983450f0406663ed975065daf6a613eb56332011",
+    "oracle": "0x02a85bd616f912537c50a49a4076db02c00b29b2cdc8a197ce92ed1837fa875b",
+    "pair": "STRK/USD",
+    "params": {
+      "target_usd": "4000000000000000000000",
+      "grad_x100": 1725,
+      "max_age": 3600,
+      "min_sources": 3,
+      "min_change_bps": 200,
+      "min_virtual": "2000000000000000000000",
+      "max_virtual": "1000000000000000000000000",
+      "active": true
+    },
+    "deployBlock": 19807739,
+    "deployedAt": "2026-12-20T15:54:51.285Z"
+  },
+  "pairHelperV3": {
+    "address": "0x41d488d0fd85acb604d24bc80a5a027e9a7ec30b046b265cbc6b8180bebe9ee",
+    "classHash": "0x5dfe306c5a3fae5dab0ac6b893cb100edf722f9b19b9e96ba64b7deeb509954",
+    "owner": "0x036a389f20e8156d6062f05f5eb4fb883b5459f6aea833aa3c63ded546869204",
+    "pegger": "0x55a81f126904bd024a9c62428b90fb490c3f2f80cdeb91c7af2763f5434b058",
+    "pairSource": "0x05c2617dd49979aaaa1d308d59a3dec6a6c33876b183910c37bd77da8fd6c27b",
+    "startX100": 125,
+    "gradX100": 1725,
+    "deployBlock": 19807753,
+    "deployedAt": "2026-12-20T15:55:14.418Z"
   }
 }
