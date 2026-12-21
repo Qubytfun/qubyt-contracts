@@ -16,7 +16,7 @@ use qubyt_dex::launcher::{
 };
 use snforge_std::{
     CheatSpan, ContractClassTrait, DeclareResultTrait, cheat_caller_address, declare,
-    start_cheat_block_number_global, start_cheat_block_timestamp_global,
+    get_class_hash, start_cheat_block_number_global, start_cheat_block_timestamp_global,
 };
 use starknet::ContractAddress;
 
@@ -280,7 +280,8 @@ fn dev_buy_exempt_once_then_creator_capped() {
     approve(e.strk, creator(), pool.contract_address, E18);
     as_(pool.contract_address, creator());
     assert(safe.buy(E18, 0, creator()).is_err(), 'second creator buy');
-    // the creator can always sell, and move tokens wallet to wallet (into a lock vault and back out)
+    // the creator can always sell, and move tokens wallet to wallet (into a lock vault and back
+    // out)
     sell(@e, creator(), token, dev / 4);
     send(token, creator(), bob(), dev / 2);
     send(token, bob(), creator(), dev / 2);
@@ -296,31 +297,39 @@ fn dev_buy_exempt_once_then_creator_capped() {
     assert(s2.buy(400 * E18, 0, creator()).is_err(), 'creator later over cap');
 }
 
-/// Adding a max-wallet exemption waits 48h; removing one is immediate.
+/// Max-wallet exemptions: owner only, take effect at once (adding and removing).
 #[test]
 #[feature("safe_dispatcher")]
-fn cap_exemptions_are_timelocked() {
+fn cap_exemptions_are_instant() {
     let e = setup();
     let ce = ICapExemptDispatcher { contract_address: e.l.contract_address };
     assert(ce.is_cap_exempt(router()) && ce.is_cap_exempt(locker()), 'constructor list');
     assert(!ce.is_cap_exempt(bob()), 'bob');
     as_(e.ls.contract_address, bob());
-    assert(e.ls.propose_cap_exempt(bob(), true).is_err(), 'stranger proposed');
+    assert(e.ls.set_cap_exempt(bob(), true).is_err(), 'stranger');
     as_(e.l.contract_address, owner());
-    e.l.propose_cap_exempt(bob(), true);
-    assert(e.ls.execute_cap_exempt(bob()).is_err(), 'no wait');
-    start_cheat_block_timestamp_global(T0 + 2 * 86400);
-    e.l.execute_cap_exempt(bob());
-    assert(ce.is_cap_exempt(bob()), 'exempt after 48h');
-    // removal: immediate
+    e.l.set_cap_exempt(bob(), true);
+    assert(ce.is_cap_exempt(bob()), 'exempt at once');
     as_(e.l.contract_address, owner());
-    e.l.propose_cap_exempt(router(), false);
+    e.l.set_cap_exempt(router(), false);
     assert(!ce.is_cap_exempt(router()), 'removed');
-    // expired proposals can't run
+}
+
+/// Holder-reward exclusions: owner only, at once; system accounts can't be put back in.
+#[test]
+#[feature("safe_dispatcher")]
+fn reward_exclusions_are_instant() {
+    let e = setup();
+    let token = launch(@e, 0);
+    let q = IQubytTokenDispatcher { contract_address: token };
+    as_(e.ls.contract_address, bob());
+    assert(e.ls.set_reward_exclusion(token, alice(), true).is_err(), 'stranger');
     as_(e.l.contract_address, owner());
-    e.l.propose_cap_exempt(alice(), true);
-    start_cheat_block_timestamp_global(T0 + 12 * 86400);
-    assert(e.ls.execute_cap_exempt(alice()).is_err(), 'expired');
+    e.l.set_reward_exclusion(token, alice(), true);
+    assert(q.is_excluded(alice()), 'excluded at once');
+    as_(e.l.contract_address, owner());
+    e.l.set_reward_exclusion(token, alice(), false);
+    assert(!q.is_excluded(alice()), 'back in');
 }
 
 /// Sellers can only ever take out real quote that buyers put in.
@@ -426,9 +435,10 @@ fn collect_fees_40_us_60_creator_side() {
     assert(e.l.collect_fees(token) == 0, 'double collect');
 }
 
-/// After graduation: 40% Qubyt, 20% into the pool's liquidity, 40% creator side.
+/// After graduation: 40% Qubyt, then 10% of the creator side into the pool's liquidity
+/// (6% of all fees), 54% creator side.
 #[test]
-fn graduation_adds_20_percent_to_liquidity() {
+fn graduation_adds_10_percent_of_creator_side_to_liquidity() {
     let e = setup();
     let token = launch(@e, 0);
     start_cheat_block_timestamp_global(T0 + 600);
@@ -444,13 +454,16 @@ fn graduation_adds_20_percent_to_liquidity() {
     let real_before = pool.real_quote();
     let router_before = bal(e.strk, fee_router());
     let total = e.l.collect_fees(token);
-    let to_liq = total * 2000 / 10000;
+    let us = total * 4000 / 10000;
+    let to_liq = (total - us) * 1000 / 10000;
+    let per_mille = to_liq * 1000 / total;
+    assert(per_mille == 59 || per_mille == 60, '6% of all fees');
     assert(pool.real_quote() == real_before + to_liq, 'liquidity added');
     assert(e.l.graduation(token).liquidity_added == to_liq, 'grad state');
-    assert(bal(e.strk, fee_router()) - router_before == total * 4000 / 10000, 'qubyt 40%');
+    assert(bal(e.strk, fee_router()) - router_before == us, 'qubyt 40%');
     let (owed, _) = e.l.creator_fees_owed(token, creator());
-    let side = total - total * 4000 / 10000 - to_liq;
-    assert(owed == side * 5000 / 10000, 'creator side 40%');
+    let side = total - us - to_liq;
+    assert(owed == side * 5000 / 10000, 'creator side 54%');
     // graduation is sticky
     sell(@e, router(), token, bal(token, router()));
     assert(e.l.is_graduated(token), 'lost graduation');
@@ -493,5 +506,258 @@ fn creator_handover_and_protected_exclusions() {
     assert(IQubytTokenDispatcher { contract_address: token }.creator() == bob(), 'token creator');
     let pool = e.l.get_launch(token).pool;
     as_(e.ls.contract_address, owner());
-    assert(e.ls.propose_reward_exclusion(token, pool, false).is_err(), 'pool protected');
+    assert(e.ls.set_reward_exclusion(token, pool, false).is_err(), 'pool protected');
+}
+
+
+/// buys past graduation, waits out the 10 minutes, leaves fees to collect
+fn graduate(e: @Env, token: ContractAddress) {
+    start_cheat_block_timestamp_global(T0 + 600);
+    let got = buy(e, router(), token, 13000 * E18);
+    (*e.l).poke_graduation(token);
+    start_cheat_block_timestamp_global(T0 + 1200);
+    assert((*e.l).poke_graduation(token), 'not graduated');
+    sell(e, router(), token, got / 3);
+}
+
+/// The liquidity share is a setting: the owner changes it and it applies to coins already live.
+#[test]
+#[feature("safe_dispatcher")]
+fn grad_lp_share_is_a_setting_for_live_coins() {
+    let e = setup();
+    let token = launch(@e, 0);
+    graduate(@e, token);
+    assert(e.l.grad_lp_bps() == 1000 && e.l.config().grad_lp_bps == 1000, 'default 10%');
+    as_(e.ls.contract_address, bob());
+    assert(e.ls.set_grad_lp_bps(2500).is_err(), 'stranger');
+    as_(e.ls.contract_address, owner());
+    assert(e.ls.set_grad_lp_bps(5001).is_err(), 'above the cap');
+    as_(e.l.contract_address, owner());
+    e.l.set_grad_lp_bps(2500);
+    let pool = pool_of(@e, token);
+    let real_before = pool.real_quote();
+    let router_before = bal(e.strk, fee_router());
+    let total = e.l.collect_fees(token);
+    let us = total * 4000 / 10000;
+    assert(bal(e.strk, fee_router()) - router_before == us, 'qubyt share moved');
+    assert(pool.real_quote() - real_before == (total - us) * 2500 / 10000, '25% of creator side');
+    // 0 turns it off
+    as_(e.l.contract_address, owner());
+    e.l.set_grad_lp_bps(0);
+    let got = buy(@e, router(), token, 100 * E18);
+    sell(@e, router(), token, got);
+    let real_before = pool.real_quote();
+    e.l.collect_fees(token);
+    assert(pool.real_quote() == real_before, 'liquidity added at 0');
+}
+
+#[test]
+#[feature("safe_dispatcher")]
+fn fee_range_is_a_setting() {
+    let e = setup();
+    as_(e.ls.contract_address, creator());
+    assert(
+        e.ls.launch("C", "C", "", e.strk, 60000, 10000, 0, 0, 0, 0, CREATION_FEE).is_err(), '6%',
+    );
+    as_(e.ls.contract_address, bob());
+    assert(e.ls.set_fee_range(10000, 80000).is_err(), 'stranger');
+    as_(e.ls.contract_address, owner());
+    assert(e.ls.set_fee_range(10000, 110000).is_err(), 'above the cap');
+    as_(e.ls.contract_address, owner());
+    assert(e.ls.set_fee_range(30000, 20000).is_err(), 'min above max');
+    as_(e.ls.contract_address, owner());
+    assert(e.ls.set_fee_range(15000, 80000).is_err(), 'whole percents');
+    as_(e.l.contract_address, owner());
+    e.l.set_fee_range(20000, 80000);
+    let cfg = e.l.config();
+    assert(cfg.min_fee == 20000 && cfg.max_fee == 80000, 'config');
+    as_(e.l.contract_address, creator());
+    let token = e.l.launch("C", "C", "", e.strk, 60000, 10000, 0, 0, 0, 0, CREATION_FEE);
+    assert(e.l.get_launch(token).fee == 60000, '6% launch');
+    as_(e.ls.contract_address, creator());
+    assert(e.ls.launch("D", "D", "", e.strk, FEE, 10000, 0, 0, 0, 0, CREATION_FEE).is_err(), '1%');
+}
+
+/// A pegger / pair helper can set start prices without owning the launcher.
+#[test]
+#[feature("safe_dispatcher")]
+fn quote_setters_set_prices_without_owning() {
+    let e = setup();
+    as_(e.ls.contract_address, bob());
+    assert(e.ls.set_quote(e.strk, true, 5000 * E18, 80000 * E18).is_err(), 'stranger');
+    as_(e.ls.contract_address, bob());
+    assert(e.ls.set_quote_setter(bob(), true).is_err(), 'self grant');
+    as_(e.l.contract_address, owner());
+    e.l.set_quote_setter(bob(), true);
+    assert(e.l.is_quote_setter(bob()), 'setter');
+    as_(e.l.contract_address, bob());
+    e.l.set_quote(e.strk, true, 5000 * E18, 80000 * E18);
+    assert(e.l.quote_config(e.strk).virtual_quote == 5000 * E18, 'price set');
+    // a setter gets nothing else
+    as_(e.ls.contract_address, bob());
+    assert(e.ls.set_grad_lp_bps(0).is_err(), 'setter is not owner');
+    as_(e.l.contract_address, owner());
+    e.l.set_quote_setter(bob(), false);
+    as_(e.ls.contract_address, bob());
+    assert(e.ls.set_quote(e.strk, true, 4000 * E18, 69000 * E18).is_err(), 'removed');
+    // the owner still can
+    as_(e.l.contract_address, owner());
+    e.l.set_quote(e.strk, true, 4000 * E18, 69000 * E18);
+}
+
+/// Per-quote recipient for Qubyt's share and the creation fee (default: the fee router).
+#[test]
+#[feature("safe_dispatcher")]
+fn quote_fee_recipient_overrides_the_fee_router() {
+    let e = setup();
+    let treasury = addr('treasury');
+    assert(e.l.fee_recipient(e.strk) == fee_router(), 'default');
+    as_(e.ls.contract_address, bob());
+    assert(e.ls.set_quote_fee_recipient(e.strk, bob()).is_err(), 'stranger');
+    as_(e.l.contract_address, owner());
+    e.l.set_quote_fee_recipient(e.strk, treasury);
+    assert(e.l.fee_recipient(e.strk) == treasury, 'override');
+    let token = launch(@e, 0);
+    assert(bal(e.strk, treasury) == CREATION_FEE, 'creation fee');
+    assert(bal(e.strk, fee_router()) == 0, 'router got it');
+    assert(e.l.is_protected_exclusion(token, treasury), 'stays excluded');
+    start_cheat_block_timestamp_global(T0 + 600);
+    let got = buy(@e, router(), token, 3000 * E18);
+    sell(@e, router(), token, got / 2);
+    let total = e.l.collect_fees(token);
+    assert(bal(e.strk, treasury) - CREATION_FEE == total * 4000 / 10000, 'qubyt share');
+    // zero = back to the fee router
+    as_(e.l.contract_address, owner());
+    e.l.set_quote_fee_recipient(e.strk, addr(0));
+    assert(e.l.fee_recipient(e.strk) == fee_router(), 'back to default');
+}
+
+/// Future launches can use new coin / pool code; live coins keep theirs.
+#[test]
+#[feature("safe_dispatcher")]
+fn token_and_pool_class_are_settings() {
+    let e = setup();
+    let cfg = e.l.config();
+    let other = *declare("QubytToken").unwrap().contract_class().class_hash;
+    as_(e.ls.contract_address, bob());
+    assert(e.ls.set_token_class_hash(other).is_err(), 'stranger');
+    as_(e.ls.contract_address, bob());
+    assert(e.ls.set_pool_class_hash(other).is_err(), 'stranger pool');
+    as_(e.ls.contract_address, owner());
+    assert(e.ls.set_token_class_hash(0.try_into().unwrap()).is_err(), 'zero');
+    let first = launch(@e, 0);
+    as_(e.l.contract_address, owner());
+    e.l.set_token_class_hash(other);
+    assert(e.l.config().token_class_hash == other, 'token class');
+    assert(e.l.config().pool_class_hash == cfg.pool_class_hash, 'pool class untouched');
+    let second = launch(@e, 0);
+    assert(get_class_hash(first) == cfg.token_class_hash, 'live coin changed');
+    assert(get_class_hash(second) == other, 'new coin uses new code');
+}
+
+/// New launcher code at the same address, at once, owner only. Storage and pools stay.
+#[test]
+#[feature("safe_dispatcher")]
+fn upgrade_is_instant_and_keeps_the_address() {
+    let e = setup();
+    let token = launch(@e, 0);
+    let launcher = e.l.contract_address;
+    let old_class = get_class_hash(launcher);
+    // stand-in for a later launcher version
+    let new_class = *declare("QubytTestToken").unwrap().contract_class().class_hash;
+    as_(e.ls.contract_address, bob());
+    assert(e.ls.upgrade(new_class).is_err(), 'stranger');
+    as_(e.ls.contract_address, owner());
+    assert(e.ls.upgrade(0.try_into().unwrap()).is_err(), 'zero class');
+    assert(get_class_hash(launcher) == old_class, 'changed by a failed call');
+    // the pool never depends on the launcher's code: liquidity stays where it is
+    let pool = e.l.get_launch(token).pool;
+    let held = bal(token, pool);
+    as_(e.l.contract_address, owner());
+    e.l.upgrade(new_class);
+    assert(get_class_hash(launcher) == new_class, 'same address, new code');
+    assert(bal(token, pool) == held, 'pool untouched');
+}
+
+/// Keeper gas from the coin's own fees: off the top of a collect, capped by the share and the
+/// owner's per-quote maximum (0 by default: nothing until the owner sets one).
+#[test]
+#[feature("safe_dispatcher")]
+fn keeper_gas_comes_from_the_collected_fees() {
+    let e = setup();
+    let token = launch(@e, 0);
+    start_cheat_block_timestamp_global(T0 + 600);
+    let got = buy(@e, router(), token, 3000 * E18);
+    sell(@e, router(), token, got / 2);
+    // not the keeper
+    as_(e.ls.contract_address, bob());
+    assert(e.ls.collect_fees_paid(token, E18).is_err(), 'stranger paid');
+    // no maximum set for STRK yet: the keeper gets nothing, everything is split as usual
+    assert(e.l.gas_refund(e.strk) == (500, 0), 'defaults');
+    let k0 = bal(e.strk, keeper());
+    as_(e.l.contract_address, keeper());
+    let total = e.l.collect_fees_paid(token, E18);
+    assert(total > 0 && bal(e.strk, keeper()) == k0, 'paid without a max');
+    // owner sets 1 STRK per call; keeper asks 10: gets min(5% of the fees, 1 STRK)
+    as_(e.ls.contract_address, bob());
+    assert(e.ls.set_gas_refund_max(e.strk, E18).is_err(), 'stranger max');
+    as_(e.ls.contract_address, owner());
+    assert(e.ls.set_gas_refund_bps(2001).is_err(), 'bps cap');
+    as_(e.l.contract_address, owner());
+    e.l.set_gas_refund_max(e.strk, E18);
+    let got = buy(@e, router(), token, 3000 * E18);
+    sell(@e, router(), token, got / 2);
+    let pending = e.l.pending_fees(token);
+    let r0 = bal(e.strk, fee_router());
+    as_(e.l.contract_address, keeper());
+    let collected = e.l.collect_fees_paid(token, 10 * E18);
+    assert(collected == pending, 'collected');
+    let cap = if pending * 500 / 10000 < E18 {
+        pending * 500 / 10000
+    } else {
+        E18
+    };
+    assert(bal(e.strk, keeper()) - k0 == cap, 'keeper gas');
+    // the rest is split as usual: Qubyt's 40% is of what is left
+    assert(bal(e.strk, fee_router()) - r0 == (pending - cap) * 4000 / 10000, 'split after gas');
+    // the free collect stays open to anyone
+    let got = buy(@e, router(), token, 100 * E18);
+    sell(@e, router(), token, got);
+    as_(e.l.contract_address, bob());
+    assert(e.l.collect_fees(token) > 0, 'free collect');
+}
+
+/// Burns: the keeper's gas comes out of the same burn bucket, on top of what it buys, capped.
+#[test]
+#[feature("safe_dispatcher")]
+fn keeper_gas_comes_from_the_burn_bucket() {
+    let e = setup();
+    let token = launch(@e, 0);
+    start_cheat_block_timestamp_global(T0 + 600);
+    let got = buy(@e, router(), token, 3000 * E18);
+    sell(@e, router(), token, got / 2);
+    e.l.collect_fees(token);
+    let bb = e.l.burn_bucket(token);
+    assert(bb > 0, 'bucket');
+    as_(e.l.contract_address, owner());
+    e.l.set_gas_refund_max(e.strk, 100 * E18);
+    as_(e.l.contract_address, owner());
+    e.l.set_gas_refund_bps(1000);
+    as_(e.ls.contract_address, bob());
+    assert(e.ls.buyback_and_burn_paid(token, bb / 2, 0, E18).is_err(), 'not keeper');
+    let k0 = bal(e.strk, keeper());
+    let amount = bb / 2;
+    as_(e.l.contract_address, keeper());
+    e.l.buyback_and_burn_paid(token, amount, 0, 100 * E18);
+    // asked for far more than allowed: gets 10% of what it bought with
+    let paid = bal(e.strk, keeper()) - k0;
+    assert(paid == amount * 1000 / 10000, 'gas 10% of amount');
+    assert(e.l.burn_bucket(token) == bb - amount - paid, 'bucket after');
+    // never more than what is left in the bucket
+    let left = e.l.burn_bucket(token);
+    let k1 = bal(e.strk, keeper());
+    as_(e.l.contract_address, keeper());
+    e.l.buyback_and_burn_paid(token, left, 0, 100 * E18);
+    assert(bal(e.strk, keeper()) == k1, 'paid from an empty bucket');
+    assert(e.l.burn_bucket(token) == 0, 'bucket empty');
 }

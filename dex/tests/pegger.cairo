@@ -317,8 +317,7 @@ fn only_owner_admin() {
     // and nobody but the pegger can set the quote on the launcher any more
     as_(e.l.contract_address, owner());
     assert(
-        has(e.ls.set_quote(e.strk, true, START, GRAD).unwrap_err(), 'Caller is not the owner'),
-        'direct',
+        has(e.ls.set_quote(e.strk, true, START, GRAD).unwrap_err(), 'ONLY_QUOTE_SETTER'), 'direct',
     );
 }
 
@@ -365,7 +364,7 @@ fn owner_can_take_launcher_back() {
 #[feature("safe_dispatcher")]
 fn repeg_needs_ownership() {
     let e = setup_unowned();
-    assert(has(e.pegs.repeg().unwrap_err(), 'Caller is not the owner'), 'not owner yet');
+    assert(has(e.pegs.repeg().unwrap_err(), 'ONLY_QUOTE_SETTER'), 'not owner yet');
 }
 
 #[test]
