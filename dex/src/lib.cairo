@@ -9,6 +9,9 @@
 //! so every pool can be cheaper than other DEXes on the same pair. The fee stays in the pool for
 //! liquidity providers; when the factory's `fee_to` is set, 1/6 of it goes to Qubyt as LP tokens.
 //!
+//! `QubytDexPairHelper` lets a launch use any Qubyt coin as its pair: `prepare(coin)` prices that
+//! coin from the any-pair launcher and sets it as a quote on the launcher, inside the launch tx.
+//!
 //! See ../SECURITY.md for the security notes.
 
 pub mod capped_token;
@@ -20,6 +23,7 @@ pub mod launcher;
 pub mod locker;
 pub mod math;
 pub mod pair;
+pub mod pair_helper;
 pub mod pegger;
 pub mod router;
 pub mod test_token;
