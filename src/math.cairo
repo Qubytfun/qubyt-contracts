@@ -84,6 +84,22 @@ pub fn launch_ticks(starting_tick: i129, token_is_token0: bool) -> (i129, Bounds
 pub const GRAD_TICKS: u128 = 2847814;
 pub const GRAD_CONFIRM: u64 = 600;
 
+/// i129 -> i128 (every Ekubo tick fits).
+pub fn i129_to_i128(x: i129) -> i128 {
+    to_i128(x)
+}
+
+/// i128 -> normalized i129 (sign false for zero).
+pub fn i128_to_i129(x: i128) -> i129 {
+    if x < 0 {
+        let m: u128 = (-x).try_into().unwrap();
+        I129Trait::new(m, true)
+    } else {
+        let m: u128 = x.try_into().unwrap();
+        I129Trait::new(m, false)
+    }
+}
+
 fn to_i128(x: i129) -> i128 {
     let m: i128 = x.mag.try_into().unwrap();
     if x.sign {

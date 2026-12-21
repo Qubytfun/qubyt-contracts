@@ -84,6 +84,23 @@ pub struct QuoteConfig {
     pub starting_tick: i129,
 }
 
+/// QubytPairLauncher: what a launch against `quote` would get right now.
+#[derive(Copy, Drop, Serde, PartialEq, Debug)]
+pub struct PairQuote {
+    /// eligible: launched by an enabled source launcher, GRAD_CONFIRM old, not blocked, in range
+    pub enabled: bool,
+    /// launcher that launched the quote coin, and the quote it was launched against
+    pub source: ContractAddress,
+    pub source_quote: ContractAddress,
+    pub decimals: u8,
+    /// start tick of a new token priced in `quote` (unaligned; launch floors it to the spacing)
+    pub starting_tick: i129,
+    /// live price of the quote coin in source_quote (log_1.000001, raw units)
+    pub quote_tick: i129,
+    /// the source launcher's start tick for source_quote
+    pub source_start_tick: i129,
+}
+
 #[derive(Copy, Drop, Serde, PartialEq, Debug)]
 pub struct LauncherConfig {
     pub core: ContractAddress,
@@ -123,6 +140,31 @@ pub struct ExclusionProposal {
     pub excluded: bool,
     pub ready_at: u64,
     pub expires_at: u64,
+}
+
+/// Extra entry points of QubytPairLauncher (it also implements IQubytLauncher, with `launch`
+/// disabled and `set_quote` reduced to blocking/unblocking a quote).
+#[starknet::interface]
+pub trait IQubytPairLauncher<TContractState> {
+    fn launch_paired(
+        ref self: TContractState,
+        name: ByteArray,
+        symbol: ByteArray,
+        metadata_uri: ByteArray,
+        quote_token: ContractAddress,
+        fee_bps: u16,
+        creator_bps: u16,
+        holder_bps: u16,
+        burn_bps: u16,
+        dev_buy_amount: u256,
+        dev_buy_min_tokens: u256,
+        max_creation_fee: u256,
+        min_start_tick: i129,
+        max_start_tick: i129,
+    ) -> ContractAddress;
+    fn pair_quote(self: @TContractState, quote: ContractAddress) -> PairQuote;
+    fn set_source(ref self: TContractState, launcher: ContractAddress, enabled: bool);
+    fn sources(self: @TContractState) -> Array<ContractAddress>;
 }
 
 #[starknet::interface]
@@ -283,4 +325,16 @@ pub trait IQubytBurner<TContractState> {
     fn execute_max_buyback_per_call(ref self: TContractState, quote: ContractAddress);
     fn cancel_max_buyback_per_call(ref self: TContractState, quote: ContractAddress);
     fn set_launcher(ref self: TContractState, launcher: ContractAddress);
+}
+
+/// Owner settings added with the 2026-12 launchers (kept apart from IQubytLauncher so older
+/// launchers and everything reading them stay as they are).
+#[starknet::interface]
+pub trait IQubytLauncherSettings<TContractState> {
+    /// Share of the creator side (creator + holders + burn buckets) added to the locked
+    /// full-range liquidity after graduation, in bps. Applies to every coin of the launcher.
+    fn set_grad_lp_bps(ref self: TContractState, bps: u16);
+    fn grad_lp_bps(self: @TContractState) -> u16;
+    /// Coin code used by future launches (live coins never change).
+    fn set_token_class_hash(ref self: TContractState, class_hash: starknet::ClassHash);
 }

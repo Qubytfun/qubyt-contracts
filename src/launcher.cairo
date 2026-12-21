@@ -1,7 +1,8 @@
 //! QubytLauncher: deploys QubytToken, creates the TOKEN/QUOTE Ekubo pool (no extension, so every
 //! aggregator routes it) and locks 100% of supply as single-sided liquidity in a position NFT
 //! owned by this contract. Graduation is a milestone, not a migration: once the price has held
-//! ~17.25x the launch price (~$69k) for 10 minutes, half of every fee bucket is added to a second,
+//! ~17.25x the launch price (~$69k) for 10 minutes, a share of the creator side of every fee
+//! (10%, an owner setting) is added to a second,
 //! launcher-owned full-range position (see `_check_graduation` / `_add_liquidity`).
 //! Non-upgradeable. There is intentionally NO function that withdraws liquidity or transfers the
 //! position NFT, so liquidity is locked forever from the launch transaction.
@@ -37,9 +38,9 @@ pub mod QubytLauncher {
         MAX_SQRT_RATIO, MIN_SQRT_RATIO, PoolKey, SwapParameters, i129,
     };
     use crate::interfaces::{
-        ExclusionProposal, IQubytBurnerDispatcher, IQubytBurnerDispatcherTrait, IQubytLauncher,
-        GradState, IQubytTokenDispatcher, IQubytTokenDispatcherTrait, LaunchInfo, LauncherConfig,
-        QuoteConfig,
+        ExclusionProposal, GradState, IQubytBurnerDispatcher, IQubytBurnerDispatcherTrait,
+        IQubytLauncher, IQubytTokenDispatcher, IQubytTokenDispatcherTrait, LaunchInfo,
+        LauncherConfig, QuoteConfig,
     };
     use crate::math;
 
@@ -47,6 +48,11 @@ pub mod QubytLauncher {
     /// the total pool fee with Ekubo's 20%).
     pub const DEFAULT_PROTOCOL_BPS: u16 = 5000;
     pub const MAX_PROTOCOL_BPS: u16 = 5000;
+    /// After graduation this share of the creator side (creator + holders + burn buckets) is
+    /// added to the locked full-range liquidity. Starting value; the owner can change it
+    /// (set_grad_lp_bps) up to MAX_GRAD_LP_BPS. Qubyt's share is not touched.
+    pub const DEFAULT_GRAD_LP_BPS: u16 = 1000;
+    pub const MAX_GRAD_LP_BPS: u16 = 5000;
     /// Sanity cap on the creation fee: 10,000 STRK.
     pub const MAX_CREATION_FEE: u256 = 10_000_000_000_000_000_000_000;
     pub const MAX_QUOTE_DECIMALS: u8 = 36;
@@ -94,6 +100,8 @@ pub mod QubytLauncher {
         creator_owed: Map<(ContractAddress, ContractAddress, ContractAddress), u256>,
         /// graduation milestone + fee-to-liquidity state per token
         grad: Map<ContractAddress, GradState>,
+        /// share of the creator side added to the locked liquidity after graduation
+        grad_lp_bps: u16,
     }
 
     #[event]
@@ -109,6 +117,8 @@ pub mod QubytLauncher {
         FeeRouterSet: FeeRouterSet,
         QuoteSet: QuoteSet,
         PausedSet: PausedSet,
+        GradLpBpsSet: GradLpBpsSet,
+        TokenClassHashSet: TokenClassHashSet,
         CreatorFeesClaimed: CreatorFeesClaimed,
         RewardExclusionProposed: RewardExclusionProposed,
         RewardExclusionExecuted: RewardExclusionExecuted,
@@ -126,8 +136,9 @@ pub mod QubytLauncher {
         pub graduated_at: u64,
     }
 
-    /// Fee-to-liquidity after graduation. `*_to_lp` = this collect's carve-out (half of every
-    /// fee bucket); `*_added` = what actually went into the locked full-range position now;
+    /// Fee-to-liquidity after graduation. `*_to_lp` = this collect's carve-out (grad_lp_bps of the
+    /// creator side of every fee bucket); `*_added` = what actually went into the locked full-range
+    /// position now;
     /// `pending_*` = what waits for the other side.
     #[derive(Drop, starknet::Event)]
     pub struct LiquidityAdded {
@@ -249,6 +260,14 @@ pub mod QubytLauncher {
         pub account: ContractAddress,
     }
     #[derive(Drop, starknet::Event)]
+    pub struct GradLpBpsSet {
+        pub bps: u16,
+    }
+    #[derive(Drop, starknet::Event)]
+    pub struct TokenClassHashSet {
+        pub class_hash: ClassHash,
+    }
+    #[derive(Drop, starknet::Event)]
     pub struct PausedSet {
         pub paused: bool,
     }
@@ -301,6 +320,7 @@ pub mod QubytLauncher {
         self.burner.write(burner);
         self.token_class_hash.write(token_class_hash);
         self.protocol_bps.write(DEFAULT_PROTOCOL_BPS);
+        self.grad_lp_bps.write(DEFAULT_GRAD_LP_BPS);
         self._set_quote(strk, true, 18, strk_starting_tick);
         self._set_creation_fee(creation_fee);
     }
@@ -447,17 +467,27 @@ pub mod QubytLauncher {
             let qtoken = IQubytTokenDispatcher { contract_address: token };
 
             // quote side: protocol / creator / holders (streamed) / burn bucket
-            let (mut qp, mut qc, mut qh, mut qb) = math::split_fees3(
+            let (qp, mut qc, mut qh, mut qb) = math::split_fees3(
                 quote_total, info.protocol_bps, info.creator_bps, info.holder_bps, info.burn_bps,
             );
-            // after graduation half of EVERY bucket (platform and creator side) goes to the LP
+            // after graduation a share of the creator side (creator / holders / burn buckets)
+            // goes to the locked LP; Qubyt's share is not touched
+            let lp_bps: u256 = if graduated {
+                self.grad_lp_bps.read().into()
+            } else {
+                0
+            };
             let mut quote_lp: u256 = 0;
-            if graduated {
-                quote_lp = qp / 2 + qc / 2 + qh / 2 + qb / 2;
-                qp -= qp / 2;
-                qc -= qc / 2;
-                qh -= qh / 2;
-                qb -= qb / 2;
+            if lp_bps > 0 {
+                let (c, h, b) = (
+                    math::mul_div(qc, lp_bps, math::BPS),
+                    math::mul_div(qh, lp_bps, math::BPS),
+                    math::mul_div(qb, lp_bps, math::BPS),
+                );
+                quote_lp = c + h + b;
+                qc -= c;
+                qh -= h;
+                qb -= b;
             }
             if qp > 0 {
                 assert(quote.transfer(fee_router, qp), 'TRANSFER_FAILED');
@@ -478,16 +508,20 @@ pub mod QubytLauncher {
             }
 
             // token side: protocol / creator / (holders + burn) burned
-            let (mut tp, mut tc, mut th, mut tb) = math::split_fees3(
+            let (tp, mut tc, mut th, mut tb) = math::split_fees3(
                 token_total, info.protocol_bps, info.creator_bps, info.holder_bps, info.burn_bps,
             );
             let mut token_lp: u256 = 0;
-            if graduated {
-                token_lp = tp / 2 + tc / 2 + th / 2 + tb / 2;
-                tp -= tp / 2;
-                tc -= tc / 2;
-                th -= th / 2;
-                tb -= tb / 2;
+            if lp_bps > 0 {
+                let (c, h, b) = (
+                    math::mul_div(tc, lp_bps, math::BPS),
+                    math::mul_div(th, lp_bps, math::BPS),
+                    math::mul_div(tb, lp_bps, math::BPS),
+                );
+                token_lp = c + h + b;
+                tc -= c;
+                th -= h;
+                tb -= b;
             }
             if tp > 0 {
                 assert(token_erc20.transfer(fee_router, tp), 'TRANSFER_FAILED');
@@ -790,6 +824,27 @@ pub mod QubytLauncher {
     }
 
     /// Ekubo lock callback, only used for the dev buy inside `launch`.
+    #[abi(embed_v0)]
+    impl SettingsImpl of crate::interfaces::IQubytLauncherSettings<ContractState> {
+        fn set_grad_lp_bps(ref self: ContractState, bps: u16) {
+            self.ownable.assert_only_owner();
+            assert(bps <= MAX_GRAD_LP_BPS, 'GRAD_LP_BPS_CAP');
+            self.grad_lp_bps.write(bps);
+            self.emit(GradLpBpsSet { bps });
+        }
+
+        fn grad_lp_bps(self: @ContractState) -> u16 {
+            self.grad_lp_bps.read()
+        }
+
+        fn set_token_class_hash(ref self: ContractState, class_hash: ClassHash) {
+            self.ownable.assert_only_owner();
+            assert(class_hash.is_non_zero(), 'ZERO_CLASS_HASH');
+            self.token_class_hash.write(class_hash);
+            self.emit(TokenClassHashSet { class_hash });
+        }
+    }
+
     #[abi(embed_v0)]
     impl LockerImpl of ILocker<ContractState> {
         fn locked(ref self: ContractState, id: u32, data: Span<felt252>) -> Span<felt252> {
