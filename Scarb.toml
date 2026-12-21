@@ -38,3 +38,18 @@ block_id.number = "18975000"
 
 [tool.fmt]
 sort-module-level-items = true
+
+[[tool.snforge.fork]]
+name = "MAINNET_NOW"
+url = "https://starknet-rpc.publicnode.com"
+block_id.number = "19195000"
+
+[[tool.snforge.fork]]
+name = "MAINNET_LIVE"
+url = "https://starknet-rpc.publicnode.com"
+block_id.number = "19498900"
+
+[[tool.snforge.fork]]
+name = "MAINNET_LATEST"
+url = "https://starknet-rpc.publicnode.com"
+block_id.tag = "latest"
