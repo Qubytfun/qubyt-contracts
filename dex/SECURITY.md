@@ -1,6 +1,6 @@
 # Qubyt DEX: security notes
 
-Live on Starknet mainnet: factory, router and LP locker since 2026-12-11, the coin launcher and its launch pools since 2026-12-12, the peggers and launcher v2 (3.33% max wallet) since 2026-12-13 (addresses in README.md). No farms on mainnet. Tests: `snforge test --features testing` (104 tests; 2 mainnet-fork checks run with `--include-ignored`).
+Live on Starknet mainnet: factory, router and LP locker since 2026-12-11, the coin launcher and its launch pools since 2026-12-12, the peggers and launcher v2 (3.33% max wallet) since 2026-12-13, the pair helpers since 2026-12-19, launcher v3 since 2026-12-20 (addresses in README.md). No farms on mainnet. Tests: `snforge test --features testing` (104 tests; 2 mainnet-fork checks run with `--include-ignored`).
 
 ## Contracts
 
@@ -17,6 +17,20 @@ Live on Starknet mainnet: factory, router and LP locker since 2026-12-11, the co
 | `QubytDexPegger` | Owner of a `QubytDexLauncher`. Permissionless `repeg()` sets the launcher's STRK start / graduation to `target_usd` (~$4k, 17.25x) from Pragma's STRK/USD median: price must be ≤ `max_age` old, from ≥ `min_sources`, and give a start inside `[min_virtual, max_virtual]` or it reverts; skips moves under `min_change_bps`. Only new launches are affected. | Owner (treasury, two-step Ownable) sets the params and forwards any call to the launcher through `execute` (fees, pause, exclusions, handing ownership back). A wrong-but-in-band Pragma price can only mis-set the start of NEW launches within the band until the next repeg; it can't touch any pool or funds. |
 | `QubytEkuboPegger` | Owner of the main (Ekubo) Qubyt launcher. Same `repeg()` rules, but sets the launcher's starting Ekubo tick: picks the tick-spacing-aligned tick closest to `target_usd` (≤ ~1% off) and only moves when off by ≥ `min_change_bps` (> half a step, so it can't flip between two steps). Graduation follows the start (fixed 17.25x). | Same as `QubytDexPegger`: owner sets params and controls the launcher through `execute`. |
 | `QubytLaunchPool` | One per launched coin: x·y=k against a virtual quote reserve (same curve as an Ekubo single-sided launch), `buy` / `sell` with slippage limits, fees set aside in the quote token | Only its launcher can `collect` the set-aside fees or `add_liquidity`. No withdraw of the reserves by anyone. |
+
+| `QubytDexPairHelper` | Owner of a launcher's `QubytDexPegger`. Permissionless `prepare(coin)` turns a Qubyt coin on as a quote, priced from the any-pair launcher's `pair_quote` (coin must be eligible there). Refuses quotes the owner set by hand (`OWNER_PAIR`). | Owner (treasury) sets the start/graduation multipliers and forwards any call to the pegger (and through it the launcher) with `execute`, including taking the pegger back. |
+
+## Launcher v3: upgradeable, settings take effect at once
+
+`QubytDexLauncher` v3 (`src/launcher.cairo`) is NOT immutable. Its owner can `upgrade(class_hash)` at once, with no delay, and
+every owner setting (fee range, protocol share, graduation liquidity share up to 50%, token and pool classes for new launches,
+max-wallet exemptions, reward exclusions, keeper gas refund and its cap, quote setters) also takes effect at once. There are no
+timelocks on v3. Whoever holds the owner key (the treasury, through the pair helper and pegger) could change the launcher's code
+and rules in one transaction, so a stolen owner key is a real risk for coins launched on v3. Existing launch pools are separate
+contracts with no withdraw function, and their reserves stay in them. v1 and v2 keep the timelocks described above.
+
+Keeper gas (v3.1): the keeper's own fee collections and burns can take back their gas from the coin's own fees, at most
+`gas_refund_bps` of the amount (default 5%, capped at 20%) and an owner-set cap per quote token.
 
 ## Known limits / things a reviewer should look at
 
