@@ -802,8 +802,8 @@ fn fork_audit3_no_pre_trading_window() {
     assert(bal(token, mallory()) == got, 'redeemed');
 }
 
-/// Graduation on REAL Ekubo: push the price 17.25x, hold GRAD_CONFIRM, then fees are split with half
-/// of every bucket deposited into a launcher-owned full-range position (real Positions
+/// Graduation on REAL Ekubo: push the price 17.25x, hold GRAD_CONFIRM, then fees are split with
+/// 10% of the creator side deposited into a launcher-owned full-range position (real Positions
 /// `mint` + `deposit_amounts` + `clear`).
 #[test]
 #[fork("MAINNET")]
@@ -843,9 +843,9 @@ fn fork_graduation_fees_into_locked_lp() {
     assert(bal(strk(), l) == oq + g.pending_quote, 'launcher strk accounted');
     assert(t.balance_of(l) == ot + g.pending_token, 'launcher tokens accounted');
     assert(t.balance_of(positions()) == 0, 'nothing left in positions');
-    // the LP portion is half of the quote fees (all buckets halved)
-    let half_q = g.lp_quote_added + g.pending_quote;
-    assert(half_q * 2 >= s_tot - 4 && half_q * 2 <= s_tot + 4, 'half of quote fees');
+    // the LP portion is 10% of the creator side = 5% of the quote fees (Qubyt's 50% is whole)
+    let lp_q = g.lp_quote_added + g.pending_quote;
+    assert(lp_q * 20 >= s_tot - 100 && lp_q * 20 <= s_tot + 100, '5% of quote fees');
 
     // the graduation position earns fees too and they are collected
     swap(@f, token, bob(), strk(), 5_000 * E18U);

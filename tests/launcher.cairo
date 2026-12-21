@@ -1,11 +1,14 @@
 use core::num::traits::Zero;
 use openzeppelin_interfaces::erc20::{IERC20Dispatcher, IERC20DispatcherTrait};
 use qubyt::ekubo::{
-    I129Trait, i129, ICoreDispatcher, ICoreDispatcherTrait, ILockerDispatcher, ILockerDispatcherTrait,
+    I129Trait, ICoreDispatcher, ICoreDispatcherTrait, ILockerDispatcher, ILockerDispatcherTrait,
+    i129,
 };
 use qubyt::interfaces::{
     ExclusionProposal, IQubytBurnerDispatcherTrait, IQubytFeeRouterDispatcherTrait,
     IQubytLauncherDispatcherTrait, IQubytLauncherSafeDispatcher, IQubytLauncherSafeDispatcherTrait,
+    IQubytLauncherSettingsDispatcher, IQubytLauncherSettingsDispatcherTrait,
+    IQubytLauncherSettingsSafeDispatcher, IQubytLauncherSettingsSafeDispatcherTrait,
     IQubytTokenDispatcher, IQubytTokenDispatcherTrait,
 };
 use qubyt::launcher::QubytLauncher;
@@ -1170,9 +1173,17 @@ fn test_graduation_needs_hold_and_is_sticky() {
         let t = grad_tick(@env, token, 0);
         // one tick worse for the token
         if info.token_is_token0 {
-            if t.sign { I129Trait::new(t.mag + 1, true) } else { I129Trait::new(t.mag - 1, false) }
+            if t.sign {
+                I129Trait::new(t.mag + 1, true)
+            } else {
+                I129Trait::new(t.mag - 1, false)
+            }
         } else {
-            if t.sign { I129Trait::new(t.mag - 1, true) } else { I129Trait::new(t.mag + 1, false) }
+            if t.sign {
+                I129Trait::new(t.mag - 1, true)
+            } else {
+                I129Trait::new(t.mag + 1, false)
+            }
         }
     };
     set_tick(@env, token, below);
@@ -1216,7 +1227,11 @@ fn test_graduation_flash_push_resets() {
     env.l().poke_graduation(token); // seen
     // price drops back before the hold elapses: the sighting is reset
     let info = env.l().get_launch(token);
-    set_tick(@env, token, if info.token_is_token0 { info.lower } else { info.upper });
+    set_tick(@env, token, if info.token_is_token0 {
+        info.lower
+    } else {
+        info.upper
+    });
     env.l().poke_graduation(token);
     assert(env.l().graduation(token).seen_at == 0, 'reset');
     start_cheat_block_timestamp_global(T0 + 1000 + GRAD_CONFIRM);
@@ -1234,7 +1249,11 @@ fn test_collect_before_graduation_has_no_lp_share() {
     let info = env.l().get_launch(token);
     let fee_strk: u256 = 1000 * E18;
     mint(env.strk, env.positions, fee_strk);
-    let (f0, f1) = if info.token_is_token0 { (0, fee_strk) } else { (fee_strk, 0) };
+    let (f0, f1) = if info.token_is_token0 {
+        (0, fee_strk)
+    } else {
+        (fee_strk, 0)
+    };
     env.mpos().set_fees(info.position_id, f0.try_into().unwrap(), f1.try_into().unwrap());
     let router_before = bal(env.strk, env.router);
     prank(env.launcher, mallory());
@@ -1246,7 +1265,7 @@ fn test_collect_before_graduation_has_no_lp_share() {
 }
 
 #[test]
-fn test_collect_after_graduation_half_of_every_bucket_to_lp() {
+fn test_collect_after_graduation_tenth_of_creator_side_to_lp() {
     let env = setup();
     // creator 40% / holders 60%, so platform, creator and holder buckets are all non-zero
     let token = launch_as(@env, creator(), 4000, 1000 * E18);
@@ -1259,7 +1278,11 @@ fn test_collect_after_graduation_half_of_every_bucket_to_lp() {
     let fee_tok: u256 = 600 * E18;
     mint(env.strk, env.positions, fee_strk);
     env.mcore().donate(token, env.positions, fee_tok);
-    let (f0, f1) = if info.token_is_token0 { (fee_tok, fee_strk) } else { (fee_strk, fee_tok) };
+    let (f0, f1) = if info.token_is_token0 {
+        (fee_tok, fee_strk)
+    } else {
+        (fee_strk, fee_tok)
+    };
     env.mpos().set_fees(info.position_id, f0.try_into().unwrap(), f1.try_into().unwrap());
 
     let router_strk_before = bal(env.strk, env.router);
@@ -1270,22 +1293,30 @@ fn test_collect_after_graduation_half_of_every_bucket_to_lp() {
 
     let (sp, sc, sh, _) = split_fees3(fee_strk, 5000, 4000, 6000, 0);
     let (tp, tc, th, _) = split_fees3(fee_tok, 5000, 4000, 6000, 0);
-    // half of each bucket stays, half goes to the LP
-    assert(bal(env.strk, env.router) - router_strk_before == sp - sp / 2, 'router half');
-    assert(env.l().creator_fees_owed(token, creator()) == (sc - sc / 2, tc - tc / 2), 'creator half');
-    assert(bal(env.strk, token) == sh - sh / 2, 'holders half');
-    assert(bal(token, env.router) == tp - tp / 2, 'router tokens half');
+    // Qubyt's share is whole; 10% of the creator and holder buckets goes to the LP
+    assert(bal(env.strk, env.router) - router_strk_before == sp, 'router whole');
     assert(
-        supply_before - IERC20Dispatcher { contract_address: token }.total_supply() == th - th / 2,
-        'burn half',
+        env.l().creator_fees_owed(token, creator()) == (sc - sc / 10, tc - tc / 10), 'creator 90%',
     );
-    let q_lp = sp / 2 + sc / 2 + sh / 2;
-    let t_lp = tp / 2 + tc / 2 + th / 2;
+    assert(bal(env.strk, token) == sh - sh / 10, 'holders 90%');
+    assert(bal(token, env.router) == tp, 'router tokens whole');
+    assert(
+        supply_before - IERC20Dispatcher { contract_address: token }.total_supply() == th - th / 10,
+        'burn 90%',
+    );
+    let q_lp = sc / 10 + sh / 10;
+    let t_lp = tc / 10 + th / 10;
+    // 10% of the creator side = 5% of all fees here (Qubyt's share is 50% on Ekubo)
+    assert(q_lp == fee_strk / 20 && t_lp == fee_tok / 20, '5% of all fees');
     let g = env.l().graduation(token);
     assert(g.lp_position_id != 0, 'lp minted');
     assert(env.mpos().owner_of(g.lp_position_id) == env.launcher, 'launcher owns lp');
     // mock deposits 1:1, so min(q_lp, t_lp) of each went in, the rest is pending
-    let used = if q_lp < t_lp { q_lp } else { t_lp };
+    let used = if q_lp < t_lp {
+        q_lp
+    } else {
+        t_lp
+    };
     assert(g.lp_quote_added == used && g.lp_token_added == used, 'added');
     assert(g.pending_quote == q_lp - used && g.pending_token == t_lp - used, 'pending');
     assert(g.lp_liquidity.into() == used, 'liquidity');
@@ -1296,8 +1327,12 @@ fn test_collect_after_graduation_half_of_every_bucket_to_lp() {
 
     // pending is used first on the next collect
     let extra_tok: u256 = (q_lp - used) + 5 * E18; // enough tokens to match the pending quote
-    env.mcore().donate(token, env.positions, extra_tok * 4);
-    let (e0, e1) = if info.token_is_token0 { (extra_tok * 4, 0) } else { (0, extra_tok * 4) };
+    env.mcore().donate(token, env.positions, extra_tok * 40);
+    let (e0, e1) = if info.token_is_token0 {
+        (extra_tok * 40, 0)
+    } else {
+        (0, extra_tok * 40)
+    };
     env.mpos().set_fees(info.position_id, e0.try_into().unwrap(), e1.try_into().unwrap());
     prank(env.launcher, mallory());
     env.l().collect_fees(token);
@@ -1323,8 +1358,78 @@ fn test_lp_position_fees_are_collected() {
     assert(g.lp_position_id != 0, 'lp');
     // the LP position itself earns: its fees are collected and split too
     mint(env.strk, env.positions, x);
-    let (l0, l1) = if info.token_is_token0 { (0, x) } else { (x, 0) };
+    let (l0, l1) = if info.token_is_token0 {
+        (0, x)
+    } else {
+        (x, 0)
+    };
     env.mpos().set_fees(g.lp_position_id, l0.try_into().unwrap(), l1.try_into().unwrap());
     let (s, _) = env.l().collect_fees(token);
     assert(s == x, 'lp fees included');
+}
+
+
+/// The liquidity share is an owner setting and applies to coins already live.
+#[test]
+#[feature("safe_dispatcher")]
+fn test_grad_lp_share_is_a_setting() {
+    let env = setup();
+    let token = launch_as(@env, creator(), 4000, 1000 * E18);
+    start_cheat_block_timestamp_global(T0 + 1000);
+    buy(@env, token, alice(), (3000 * E18).try_into().unwrap());
+    graduate(@env, token);
+    let info = env.l().get_launch(token);
+    let settings = IQubytLauncherSettingsDispatcher { contract_address: env.launcher };
+    let safe = IQubytLauncherSettingsSafeDispatcher { contract_address: env.launcher };
+    assert(settings.grad_lp_bps() == 1000, 'default 10%');
+    prank(env.launcher, mallory());
+    assert(safe.set_grad_lp_bps(0).is_err(), 'stranger');
+    prank(env.launcher, owner());
+    assert(safe.set_grad_lp_bps(5001).is_err(), 'above the cap');
+    // 0 = nothing to the LP: every bucket is paid whole
+    prank(env.launcher, owner());
+    settings.set_grad_lp_bps(0);
+    let fee_strk: u256 = 1000 * E18;
+    mint(env.strk, env.positions, fee_strk);
+    let (f0, f1) = if info.token_is_token0 {
+        (0, fee_strk)
+    } else {
+        (fee_strk, 0)
+    };
+    env.mpos().set_fees(info.position_id, f0.try_into().unwrap(), f1.try_into().unwrap());
+    prank(env.launcher, mallory());
+    env.l().collect_fees(token);
+    let (sp, sc, _, _) = split_fees3(fee_strk, 5000, 4000, 6000, 0);
+    let (c0, _) = env.l().creator_fees_owed(token, creator());
+    assert(c0 == sc, 'creator whole at 0');
+    assert(env.l().graduation(token).pending_quote == 0, 'nothing set aside');
+    // 30%: three tenths of the creator side is set aside for the LP, Qubyt's share still whole
+    prank(env.launcher, owner());
+    settings.set_grad_lp_bps(3000);
+    let router_before = bal(env.strk, env.router);
+    mint(env.strk, env.positions, fee_strk);
+    env.mpos().set_fees(info.position_id, f0.try_into().unwrap(), f1.try_into().unwrap());
+    prank(env.launcher, mallory());
+    env.l().collect_fees(token);
+    assert(bal(env.strk, env.router) - router_before == sp, 'qubyt whole');
+    let (c1, _) = env.l().creator_fees_owed(token, creator());
+    assert(c1 - c0 == sc - sc * 3 / 10, 'creator 70%');
+    assert(env.l().graduation(token).pending_quote == (fee_strk - sp) * 3 / 10, '30% set aside');
+}
+
+#[test]
+#[feature("safe_dispatcher")]
+fn test_token_class_is_a_setting_for_future_launches() {
+    let env = setup();
+    let settings = IQubytLauncherSettingsDispatcher { contract_address: env.launcher };
+    let safe = IQubytLauncherSettingsSafeDispatcher { contract_address: env.launcher };
+    let before = env.l().config().token_class_hash;
+    let other: starknet::ClassHash = 0x1234.try_into().unwrap();
+    prank(env.launcher, mallory());
+    assert(safe.set_token_class_hash(other).is_err(), 'stranger');
+    prank(env.launcher, owner());
+    assert(safe.set_token_class_hash(0.try_into().unwrap()).is_err(), 'zero');
+    prank(env.launcher, owner());
+    settings.set_token_class_hash(other);
+    assert(env.l().config().token_class_hash == other && other != before, 'set');
 }
